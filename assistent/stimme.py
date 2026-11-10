@@ -4,7 +4,7 @@ ASSISTENT_STIMME:
 - "auto" (Standard)  nimmt die beste eingerichtete Stimme und fällt bei Problemen automatisch zurück:
                      Google (falls GOOGLE_TTS_KEY) → OpenAI → ElevenLabs → Edge → Siri.
 - "google"           Googles „Chirp 3 HD“-Stimmen: sehr menschlich, 1 Mio. Zeichen im Monat gratis.
-                     Theo bremst bei 900.000 Zeichen und nimmt dann die nächste Stimme – bleibt also gratis.
+                     Theo hört genau dort auf und nimmt dann die nächste Stimme – bleibt also gratis.
 - "openai"           die Stimmen aus dem ChatGPT-Sprachmodus, sehr menschlich, ca. 1–2 € im Monat.
 - "elevenlabs"       ebenfalls sehr menschlich, kleines Gratis-Kontingent.
 - "edge"             kostenlos ohne Konto (Microsoft-Edge-Vorlesestimmen), gut, aber hörbar „Vorlesestimme“.
@@ -16,6 +16,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import secrets
 import time
 
@@ -26,7 +28,12 @@ log = logging.getLogger("assistent.stimme")
 ANBIETER = ("google", "openai", "elevenlabs", "edge")
 STANDARD = {"google": "de-DE-Chirp3-HD-Charon", "openai": "ash", "elevenlabs": "JBFqnCBsd6RMkjVDRZzb",
             "edge": "de-DE-FlorianMultilingualNeural"}
-GOOGLE_FREI_ZEICHEN = 900_000  # Gratis-Kontingent ist 1 Mio./Monat – mit Sicherheitsabstand
+GOOGLE_FREI_ZEICHEN = 1_000_000  # Gratis-Kontingent von Google pro Monat
+
+
+def _google_monat() -> str:
+    # Google rechnet Kontingente nach US-Westküstenzeit ab – der Zählmonat beginnt deshalb zur selben Zeit.
+    return datetime.now(ZoneInfo("America/Los_Angeles")).strftime("%Y-%m")
 
 # Zum Probehören auf der Übersichtsseite
 AUSWAHL = {
@@ -54,10 +61,11 @@ OPENAI_ANWEISUNG = (
 class Stimme:
     def __init__(self, http: httpx.AsyncClient | None, anbieter: str = "auto", *, openai_key: str = "",
                  elevenlabs_key: str = "", google_key: str = "", stimmen: dict[str, str] | None = None,
-                 tempo: str = "+8%", zaehler=None):
+                 tempo: str = "+8%", zaehler=None, google_grenze: int = GOOGLE_FREI_ZEICHEN):
         self.http = http
         self.google_key = google_key
         self.zaehler = zaehler  # Speicherstand für den Google-Zeichenzähler
+        self.google_grenze = google_grenze
         self.openai_key = openai_key
         self.elevenlabs_key = elevenlabs_key
         self.stimmen = {**STANDARD, **{k: v for k, v in (stimmen or {}).items() if v}}
@@ -97,11 +105,11 @@ class Stimme:
         if self.zaehler is None:
             return True
         daten = await self.zaehler.lesen()
-        monat = time.strftime("%Y-%m")
+        monat = _google_monat()
         if daten.get("monat") != monat:
             daten.clear()
             daten.update({"monat": monat, "zeichen": 0})
-        if daten["zeichen"] + zeichen > GOOGLE_FREI_ZEICHEN:
+        if daten["zeichen"] + zeichen > self.google_grenze:
             return False
         daten["zeichen"] += zeichen
         await self.zaehler.schreiben()
@@ -110,10 +118,10 @@ class Stimme:
     async def google_verbrauch(self) -> dict:
         """Wie viel vom Gratis-Kontingent diesen Monat verbraucht ist (für die Übersicht)."""
         if self.zaehler is None:
-            return {"zeichen": 0, "grenze": GOOGLE_FREI_ZEICHEN}
+            return {"zeichen": 0, "grenze": self.google_grenze}
         daten = await self.zaehler.lesen()
-        zeichen = daten.get("zeichen", 0) if daten.get("monat") == time.strftime("%Y-%m") else 0
-        return {"zeichen": zeichen, "grenze": GOOGLE_FREI_ZEICHEN}
+        zeichen = daten.get("zeichen", 0) if daten.get("monat") == _google_monat() else 0
+        return {"zeichen": zeichen, "grenze": self.google_grenze}
 
     async def _google(self, text: str, stimme: str) -> bytes:
         if not await self._google_frei(len(text)):

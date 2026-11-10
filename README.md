@@ -124,11 +124,12 @@ Theo spricht mit Googles **Chirp 3 HD**-Stimmen, auf dem Niveau des ChatGPT-Spra
 
 - **Kostet nichts:** Google schenkt jeden Monat 1 Mio. Zeichen. Das sind etwa 8.000 Antworten oder
   270 am Tag. Normale Nutzung liegt bei wenigen Prozent davon.
-- **Geht nie aus:** Theo zählt mit. Kurz vor der Grenze, bei 900.000 Zeichen, spricht er automatisch
-  mit der kostenlosen Edge-Stimme weiter. Am Monatsersten ist wieder Chirp dran. Es kostet also
+- **Geht nie aus:** Theo zählt mit. Erreicht er die 1 Mio. Zeichen, spricht er automatisch mit der
+  kostenlosen Edge-Stimme weiter. Am Monatsersten ist wieder Chirp dran. Es kostet also
   nie etwas und verstummt nie.
 - **Durchsichtig:** Deine Übersicht (`/verwaltung`) zeigt, wie viel diesen Monat genutzt ist. Dort
-  kannst du die Stimmen auch probehören und eine andere auswählen (`GOOGLE_STIMME=…`).
+  kannst du die Stimmen auch probehören und eine andere auswählen (`GOOGLE_STIMME=…`). Theos Zählmonat
+  läuft wie bei Google nach US-Westküstenzeit. Eine andere Grenze setzt du mit `GOOGLE_STIMME_GRENZE`.
 - **Doppelt abgesichert:** Google verlangt eine hinterlegte Karte. In der Anleitung setzt du deshalb
   zusätzlich ein Budget von 1 € mit Mail-Warnung.
 

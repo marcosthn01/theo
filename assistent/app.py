@@ -258,7 +258,7 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
     stimme = Stimme(http, s.stimme, openai_key=s.openai_key, elevenlabs_key=s.elevenlabs_key, google_key=s.google_tts_key,
                     stimmen={"google": s.google_stimme, "openai": s.openai_stimme, "elevenlabs": s.elevenlabs_stimme,
                              "edge": s.edge_stimme},
-                    zaehler=Speicherstand(ablage, "stimme"))
+                    zaehler=Speicherstand(ablage, "stimme"), google_grenze=s.google_stimme_grenze)
     return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme,
                    webpush=webpush, lern_client=client, kennenlernen=Speicherstand(ablage, "kennenlernen"))
 

@@ -122,7 +122,7 @@ def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: li
         prozent = round(100 * z / g, 1) if g else 0
         teile.append(f"""<div class="karte"><h2>Stimme diesen Monat</h2>
 <p><b>{z:,} von {g:,} Zeichen</b> ({prozent} %) des Gratis-Kontingents genutzt – etwa {z // 120:,} Antworten.</p>
-<p class="leise">Kurz vor der Grenze spricht {escape(assistent)} automatisch mit der Ersatzstimme weiter. Es kostet also nie etwas
+<p class="leise">An der Grenze spricht {escape(assistent)} automatisch mit der Ersatzstimme weiter. Es kostet also nie etwas
 und hört nie auf zu sprechen. Am Monatsersten geht der Zähler wieder auf null.</p></div>""".replace(",", "."))
     namen = {"google": "Google Chirp 3 HD (gratis)", "openai": "OpenAI (wie ChatGPT)", "elevenlabs": "ElevenLabs",
              "edge": "Edge (kostenlos)"}

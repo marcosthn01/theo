@@ -148,7 +148,8 @@ async def test_google_stimme_mit_gratis_bremse(tmp_path):
         assert body["voice"] == {"languageCode": "de-DE", "name": "de-DE-Chirp3-HD-Charon"}
         assert aufrufe[0].headers["x-goog-api-key"] == "g"
         # Kontingent fast voll → Google wird übersprungen, OpenAI springt ein
-        (await zaehler.lesen())["zeichen"] = 899_990
+        daten = await zaehler.lesen()
+        daten["zeichen"] = 999_990
         aufrufe.clear()
         await st.sprechen("Das hier ist zu lang für den Rest.")
         assert "api.openai.com" in str(aufrufe[0].url)
