@@ -80,6 +80,8 @@ class Settings:
     weitere_nutzer: str = field(default_factory=lambda: _env("ASSISTENT_WEITERE_NUTZER"))
     # Stimme: edge (gratis), openai, elevenlabs oder aus (dann liest Siri vor)
     stimme: str = field(default_factory=lambda: _env("ASSISTENT_STIMME", "auto"))
+    google_tts_key: str = field(default_factory=lambda: _env("GOOGLE_TTS_KEY"))
+    google_stimme: str = field(default_factory=lambda: _env("GOOGLE_STIMME"))
     openai_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY"))
     elevenlabs_key: str = field(default_factory=lambda: _env("ELEVENLABS_API_KEY"))
     openai_stimme: str = field(default_factory=lambda: _env("OPENAI_STIMME"))

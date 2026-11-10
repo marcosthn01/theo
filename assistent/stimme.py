@@ -2,7 +2,9 @@
 
 ASSISTENT_STIMME:
 - "auto" (Standard)  nimmt die beste eingerichtete Stimme und fällt bei Problemen automatisch zurück:
-                     OpenAI (falls OPENAI_API_KEY) → ElevenLabs (falls ELEVENLABS_API_KEY) → Edge → Siri.
+                     Google (falls GOOGLE_TTS_KEY) → OpenAI → ElevenLabs → Edge → Siri.
+- "google"           Googles „Chirp 3 HD“-Stimmen: sehr menschlich, 1 Mio. Zeichen im Monat gratis.
+                     Theo bremst bei 900.000 Zeichen und nimmt dann die nächste Stimme – bleibt also gratis.
 - "openai"           die Stimmen aus dem ChatGPT-Sprachmodus, sehr menschlich, ca. 1–2 € im Monat.
 - "elevenlabs"       ebenfalls sehr menschlich, kleines Gratis-Kontingent.
 - "edge"             kostenlos ohne Konto (Microsoft-Edge-Vorlesestimmen), gut, aber hörbar „Vorlesestimme“.
@@ -12,6 +14,7 @@ ASSISTENT_STIMME:
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import secrets
 import time
@@ -20,11 +23,17 @@ import httpx
 
 log = logging.getLogger("assistent.stimme")
 
-ANBIETER = ("openai", "elevenlabs", "edge")
-STANDARD = {"openai": "ash", "elevenlabs": "JBFqnCBsd6RMkjVDRZzb", "edge": "de-DE-FlorianMultilingualNeural"}
+ANBIETER = ("google", "openai", "elevenlabs", "edge")
+STANDARD = {"google": "de-DE-Chirp3-HD-Charon", "openai": "ash", "elevenlabs": "JBFqnCBsd6RMkjVDRZzb",
+            "edge": "de-DE-FlorianMultilingualNeural"}
+GOOGLE_FREI_ZEICHEN = 900_000  # Gratis-Kontingent ist 1 Mio./Monat – mit Sicherheitsabstand
 
 # Zum Probehören auf der Übersichtsseite
 AUSWAHL = {
+    "google": [(f"de-DE-Chirp3-HD-{n}", f"{n} – {b}") for n, b in (
+        ("Charon", "männlich, ruhig"), ("Fenrir", "männlich, lebhaft"), ("Orus", "männlich, tief"),
+        ("Puck", "männlich, locker"), ("Iapetus", "männlich, klar"), ("Enceladus", "männlich, weich"),
+        ("Aoede", "weiblich, warm"), ("Kore", "weiblich, klar"), ("Leda", "weiblich, jung"), ("Zephyr", "weiblich, hell"))],
     "openai": [("ash", "männlich, locker"), ("ballad", "männlich, warm"), ("verse", "männlich, lebhaft"),
                ("onyx", "männlich, tief"), ("echo", "männlich, ruhig"), ("cedar", "männlich, natürlich (neu)"),
                ("coral", "weiblich, freundlich"), ("sage", "weiblich, ruhig"), ("nova", "weiblich, hell"),
@@ -44,8 +53,11 @@ OPENAI_ANWEISUNG = (
 
 class Stimme:
     def __init__(self, http: httpx.AsyncClient | None, anbieter: str = "auto", *, openai_key: str = "",
-                 elevenlabs_key: str = "", stimmen: dict[str, str] | None = None, tempo: str = "+8%"):
+                 elevenlabs_key: str = "", google_key: str = "", stimmen: dict[str, str] | None = None,
+                 tempo: str = "+8%", zaehler=None):
         self.http = http
+        self.google_key = google_key
+        self.zaehler = zaehler  # Speicherstand für den Google-Zeichenzähler
         self.openai_key = openai_key
         self.elevenlabs_key = elevenlabs_key
         self.stimmen = {**STANDARD, **{k: v for k, v in (stimmen or {}).items() if v}}
@@ -60,7 +72,8 @@ class Stimme:
         self._ablage: dict[str, tuple[float, bytes]] = {}
 
     def hat_zugang(self, anbieter: str) -> bool:
-        return {"openai": bool(self.openai_key), "elevenlabs": bool(self.elevenlabs_key), "edge": True}.get(anbieter, False)
+        return {"google": bool(self.google_key), "openai": bool(self.openai_key),
+                "elevenlabs": bool(self.elevenlabs_key), "edge": True}.get(anbieter, False)
 
     @property
     def aktiv(self) -> bool:
@@ -78,6 +91,35 @@ class Stimme:
             if stueck["type"] == "audio":
                 teile.append(stueck["data"])
         return b"".join(teile)
+
+    async def _google_frei(self, zeichen: int) -> bool:
+        """Zählt die Zeichen des Monats mit; über dem Gratis-Kontingent wird Google ausgelassen."""
+        if self.zaehler is None:
+            return True
+        daten = await self.zaehler.lesen()
+        monat = time.strftime("%Y-%m")
+        if daten.get("monat") != monat:
+            daten.clear()
+            daten.update({"monat": monat, "zeichen": 0})
+        if daten["zeichen"] + zeichen > GOOGLE_FREI_ZEICHEN:
+            return False
+        daten["zeichen"] += zeichen
+        await self.zaehler.schreiben()
+        return True
+
+    async def _google(self, text: str, stimme: str) -> bytes:
+        if not await self._google_frei(len(text)):
+            raise RuntimeError("Gratis-Kontingent für diesen Monat aufgebraucht")
+        sprache = "-".join(stimme.split("-")[:2]) or "de-DE"
+        r = await self.http.post(
+            "https://texttospeech.googleapis.com/v1/text:synthesize",
+            headers={"X-Goog-Api-Key": self.google_key},
+            json={"input": {"text": text}, "voice": {"languageCode": sprache, "name": stimme},
+                  "audioConfig": {"audioEncoding": "MP3"}},
+            timeout=20,
+        )
+        r.raise_for_status()
+        return base64.b64decode(r.json()["audioContent"])
 
     async def _openai(self, text: str, stimme: str) -> bytes:
         r = await self.http.post(
@@ -104,7 +146,7 @@ class Stimme:
     async def einzeln(self, anbieter: str, text: str, stimme: str = "", timeout: float = 8) -> bytes | None:
         if anbieter not in ANBIETER or not self.hat_zugang(anbieter) or not text.strip():
             return None
-        funktion = {"openai": self._openai, "elevenlabs": self._elevenlabs, "edge": self._edge}[anbieter]
+        funktion = {"google": self._google, "openai": self._openai, "elevenlabs": self._elevenlabs, "edge": self._edge}[anbieter]
         try:
             return await asyncio.wait_for(funktion(text, stimme or self.stimmen[anbieter]), timeout) or None
         except Exception as e:  # Stimme ist Kür: nie die Antwort daran scheitern lassen

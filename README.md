@@ -126,12 +126,46 @@ Siri.
 
 | Stimme | Klang | Kosten | Einrichten |
 |---|---|---|---|
-| **OpenAI** (empfohlen) | die Stimmen aus dem ChatGPT-Sprachmodus, klingt wie ein Mensch | ca. 1–2 € im Monat | `OPENAI_API_KEY` |
-| ElevenLabs | ebenfalls sehr menschlich | Gratis-Kontingent reicht für ca. 5 Antworten am Tag, danach ab 5 $/Monat | `ELEVENLABS_API_KEY` |
-| Edge | gut, aber hörbar eine Vorlesestimme | kostenlos | nichts, ist immer dabei |
+| **Google Chirp 3 HD** (empfohlen) | sehr menschlich, auf dem Niveau des ChatGPT-Sprachmodus | **gratis** bis 1 Mio. Zeichen im Monat. Das sind mehrere tausend Antworten. Theo bremst bei 900.000 und nimmt dann die nächste Stimme. | `GOOGLE_TTS_KEY` |
+| OpenAI | die Stimmen aus ChatGPT | ca. 1–2 €/Monat. **Nicht** im ChatGPT-Abo enthalten, die API wird extra abgerechnet. | `OPENAI_API_KEY` |
+| ElevenLabs | sehr menschlich | kleines Gratis-Kontingent | `ELEVENLABS_API_KEY` |
+| Edge | gut, aber hörbar eine Vorlesestimme | gratis | nichts |
+
+**Google-Stimme einrichten** (im selben Google-Cloud-Projekt wie Schritt 4):
+1. *Abrechnung* → ein Rechnungskonto mit Karte anlegen. Google verlangt das auch für das
+   Gratis-Kontingent.
+   - Tipp: Unter *Budgets & Benachrichtigungen* ein Budget von 1 € mit Mail-Warnung setzen.
+2. *APIs & Dienste → Bibliothek* → **Cloud Text-to-Speech API** aktivieren.
+3. *APIs & Dienste → Anmeldedaten* → **API-Schlüssel erstellen**, beschränkt auf die
+   Text-to-Speech API.
+4. Den Schlüssel bei Render als `GOOGLE_TTS_KEY` eintragen.
 
 **Probehören:** Auf deiner Übersichtsseite (`/verwaltung`) kannst du alle Stimmen antippen und
-anhören. Die passende Zeile, z. B. `OPENAI_STIMME=cedar`, trägst du dann bei Render ein.
+anhören. Die passende Zeile, z. B. `GOOGLE_STIMME=de-DE-Chirp3-HD-Fenrir`, trägst du dann bei Render
+ein.
+
+## Mitteilungen
+
+Theo schickt dir Mitteilungen direkt als **Theo-App**, ohne Extra-App: für Erinnerungen, Nachkäufe,
+das Morgen-Briefing, längere Antworten und „schick mir das aufs Handy“.
+
+1. Die Theo-App auf den Home-Bildschirm legen und von dort öffnen.
+2. Unter *Heute* auf **„Mitteilungen erlauben“** tippen.
+
+Das geht auf dem iPhone ab iOS 16.4. Als Ersatz bleibt die App ntfy, falls du die schon
+eingerichtet hast.
+
+## WhatsApp in deinem Ton
+
+Theo schreibt WhatsApps so, wie *du* mit der Person schreibst. So bringst du es ihm bei:
+1. In WhatsApp den Chat öffnen → Name oben antippen → **Chat exportieren** → **Ohne Medien** → in
+   Dateien sichern.
+2. Theo-App → *Theo weiß* → **Schreibstil lernen** → Kontakt (z. B. „Schatz“) eintragen und die
+   Datei hochladen.
+
+Theo liest sich einmal die letzten Nachrichten an und merkt sich, wie du schreibst: Kosenamen,
+Emojis, Länge, kleine oder große Buchstaben, typische Sätze. Der Chat selbst wird nicht gespeichert.
+Alles Weitere lernt er nebenbei, wenn du ihn korrigierst.
 
 ## Ohne „Hey Siri“
 
@@ -167,7 +201,7 @@ Haiku ist das aber fast nichts:
 | Websuche (nur wenn nötig) | ca. 1 Cent pro Suche. Mit `ASSISTENT_WEBSUCHE=0` abschalten. |
 | Wetter, Orte, ÖPNV, Fahrzeit | kostenlos (Open-Meteo, OpenStreetMap, transport.rest) |
 | Server bei Render | kostenlos (siehe unten) |
-| Stimme | Edge kostenlos, OpenAI (wie ChatGPT) ca. 1–2 € im Monat |
+| Stimme | Google Chirp 3 HD gratis (mit Bremse), Edge gratis |
 | WhatsApp, Push (ntfy), Google, cron-job.org | kostenlos |
 
 Wenn dir Theo mal zu einfach gestrickt ist, stell auf `ASSISTENT_MODELL=claude-sonnet-5-5`. Der ist
@@ -429,5 +463,7 @@ Aufbau:
 - `lernen.py`: lernt nach jeder Runde dazu,
 - `planer.py`: Erinnerungen, Nachkäufe, Verbrauch,
 - `ablage.py`: unsichtbarer Speicher in Google Drive,
+- `webpush.py`: Mitteilungen der Theo-App (Web Push, selbst verschlüsselt),
+- `stil.py`: Schreibstil aus einem WhatsApp-Export lernen,
 - `gedaechtnis.py`: was Theo sich merkt,
 - `kanaele.py`: WhatsApp und Push.

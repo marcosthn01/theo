@@ -187,6 +187,12 @@ class Werkzeuge:
                  _obj({"postfach": pf, "an": S, "betreff": S, "text": {"type": "string", "description": "fertiger Mailtext mit Anrede und Gruß"},
                        "antwort_auf_id": S}, ["text"]))
 
+        if self.aufs_handy:
+            tool("push_senden",
+                 "Schickt dem Nutzer sofort eine Mitteilung aufs Handy – z. B. „schick mir das aufs Handy“, eine Adresse, "
+                 "eine Liste, ein Rezept, eine Zusammenfassung zum Nachlesen.",
+                 _obj({"text": S}, ["text"]))
+
         tool("nachricht_senden",
              "Schickt eine WhatsApp- oder iMessage-Nachricht in deinem Namen. Formuliere den Text selbst, natürlich und "
              "im Ton des Nutzers (ohne Anführungszeichen, ohne Signatur). Das iPhone verschickt sie nach deiner Antwort. "
@@ -355,6 +361,10 @@ class Werkzeuge:
             gespraech.vorhaben = Vorhaben(f"Mail an {an}", senden, gespraech.runde)
             return _json({"status": "Entwurf gespeichert, NICHT gesendet. Jetzt vorlesen und um Zustimmung bitten.", "an": an, "betreff": betreff})
 
+        if name == "push_senden" and self.aufs_handy:
+            ok = await self.aufs_handy(g("text"))
+            return _json({"status": "aufs Handy geschickt" if ok else "Senden fehlgeschlagen"})
+
         if name == "nachricht_senden":
             if not getattr(gespraech, "geraet_kann_senden", False):
                 raise ToolFehler(
@@ -393,12 +403,12 @@ class Werkzeuge:
             jetzt = datetime.now(self.tz)
             if wann <= jetzt:
                 raise ToolFehler("Der Zeitpunkt liegt in der Vergangenheit.")
-            if self.push_spaeter and wann - jetzt < timedelta(days=3) - timedelta(minutes=5):
-                if await self.push_spaeter(g("text"), wann):
-                    return _json({"status": "Push-Erinnerung gestellt", "wann": f"{wann:%d.%m. %H:%M}"})
             if self.planer:
                 await self.planer.neu("push", wann, g("text"), self.person)
                 return _json({"status": "Erinnerung geplant", "wann": f"{wann:%d.%m. %H:%M}"})
+            if self.push_spaeter and wann - jetzt < timedelta(days=3) - timedelta(minutes=5):
+                if await self.push_spaeter(g("text"), wann):
+                    return _json({"status": "Push-Erinnerung gestellt", "wann": f"{wann:%d.%m. %H:%M}"})
             if k:
                 await k.eintragen(f"Erinnerung: {g('text')}", wann.strftime("%Y-%m-%dT%H:%M"),
                                   (wann + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M"), erinnerung_min=0)

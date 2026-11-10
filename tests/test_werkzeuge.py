@@ -138,7 +138,7 @@ async def test_gedaechtnis_wird_gemerkt_und_beim_naechsten_gespraech_mitgegeben(
     assert json.loads((tmp_path / "gedaechtnis.json").read_text())[0]["text"] == "Fakt: Auto steht im Parkhaus Ebene 3"
 
 
-def test_erinnerung_per_push_mit_zeitpunkt():
+def test_erinnerung_kommt_in_den_planer():
     morgen = (datetime.now(TZ) + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
     claude = FakeClaude([
         antwort(tool("erinnerung", {"text": "Müll rausbringen", "wann": morgen.strftime("%Y-%m-%dT%H:%M")})),
@@ -148,10 +148,9 @@ def test_erinnerung_per_push_mit_zeitpunkt():
     app = create_app(settings(), client=claude, http_transport=httpx.MockTransport(netz))
     with TestClient(app) as c:
         r = frage(c, "Erinner mich morgen um acht an den Müll")
+        plaene = c.get("/api/geplant", params={"key": TOKEN}).json()
     assert r.text == "Mach ich, morgen um acht."
-    push = netz.an("ntfy.sh")[0]
-    assert push.headers["At"] == str(int(morgen.timestamp()))
-    assert "Müll rausbringen" in push.content.decode()
+    assert plaene[0]["text"] == "Müll rausbringen" and plaene[0]["wann"].startswith(morgen.strftime("%Y-%m-%dT08:00"))
 
 
 def test_standort_aus_kurzbefehl_landet_in_der_nachricht():

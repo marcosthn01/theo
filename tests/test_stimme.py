@@ -173,5 +173,5 @@ def test_stimme_probehoeren_und_vorwaermen(tmp_path):
         assert c.get("/stimme/probe", params={"key": TOKEN, "anbieter": "openai"}).status_code == 502
         assert c.get("/stimme/probe", params={"key": "x", "anbieter": "edge"}).status_code == 401
         v = c.get("/verwaltung", params={"key": TOKEN}).text
-        assert "Edge (kostenlos)" in v and "EDGE_STIMME=de-DE-ConradNeural" in v and "OPENAI_API_KEY" in v
+        assert "Edge (kostenlos)" in v and "EDGE_STIMME=de-DE-ConradNeural" in v and "GOOGLE_TTS_KEY" in v
         assert c.get("/").text == "Theo läuft."

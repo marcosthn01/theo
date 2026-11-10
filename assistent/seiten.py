@@ -116,7 +116,8 @@ def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: li
 {json.dumps(f"Hier richtest du {assistent} auf deinem iPhone ein:")},{json.dumps(link)})'>Link schicken</button></div>""")
     if hinweise:
         teile.append('<div class="karte"><h2>Noch offen</h2><ol>' + "".join(f"<li>{h}</li>" for h in hinweise) + "</ol></div>")
-    namen = {"openai": "OpenAI (wie ChatGPT)", "elevenlabs": "ElevenLabs", "edge": "Edge (kostenlos)"}
+    namen = {"google": "Google Chirp 3 HD (gratis)", "openai": "OpenAI (wie ChatGPT)", "elevenlabs": "ElevenLabs",
+             "edge": "Edge (kostenlos)"}
     for st in stimmen or []:
         if not st["aktiv"]:
             continue
@@ -150,6 +151,27 @@ def fehler(text: str) -> str:
     return _seite("Fehler", f"<h1>Hoppla</h1><div class='karte'><p>{escape(text)}</p></div>")
 
 
+SERVICE_WORKER = """
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data.json(); } catch (_) { d = { titel: 'Theo', text: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titel || 'Theo', {
+    body: d.text || '', icon: '/icon-192.png', badge: '/icon-192.png', data: { url: d.url || '' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data && e.notification.data.url;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(fenster => {
+    for (const f of fenster) { if ('focus' in f) return f.focus(); }
+    if (url) return self.clients.openWindow(url);
+  }));
+});
+"""
+
+
 APP_STIL = """
 .app{padding:0 0 110px}
 .app-kopf{display:flex;align-items:baseline;justify-content:space-between;margin:6px 0 10px}
@@ -168,6 +190,7 @@ justify-content:space-around;padding:8px max(8px,env(safe-area-inset-right,0px))
 .eintrag .zeit{min-width:3.4em;font-variant-numeric:tabular-nums;color:var(--leise);font-size:14px}.eintrag .text{flex:1;min-width:0}
 .weg{background:none;border:0;color:var(--leise);font-size:18px;cursor:pointer;padding:0 4px}
 .art{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--akzent);font-weight:700}
+.neu{flex-wrap:wrap}.neu input[type=text]{flex:1 1 160px;min-width:0}.neu input[type=file]{flex:1 1 160px;min-width:0;font-size:14px}
 """
 
 
@@ -178,14 +201,21 @@ def app(*, assistent: str, basis: str, token: str, person: str, start: str = "he
 <form class="frage" id="frageform"><input type="text" id="fragefeld" placeholder="Sag {a}, was zu tun ist …" autocomplete="off" enterkeyhint="send">
 <button class="knopf" style="margin:0" type="submit">↑</button></form><div id="gespraech"></div>
 
-<section class="ansicht" id="v-heute"><div id="heute"><p class="leise">Lädt …</p></div></section>
+<section class="ansicht" id="v-heute"><div id="pushkarte"></div><div id="heute"><p class="leise">Lädt …</p></div></section>
 
 <section class="ansicht" id="v-listen" hidden><div id="listen"></div>
 <div class="karte"><h2>Neue Liste</h2><div class="neu"><input type="text" id="neuladen" placeholder="Laden, z. B. Ikea">
 <input type="text" id="neuartikel" placeholder="Erster Artikel"><button class="knopf" id="neuliste" type="button">+</button></div></div></section>
 
 <section class="ansicht" id="v-weiss" hidden><p class="leise">Das hat {a} über {escape(person or 'dich')} gelernt. Stimmt was nicht? Antippen ✕ – oder sag's {a} einfach.</p>
-<div id="weiss"></div><div id="verbrauch"></div></section>
+<div id="weiss"></div><div id="verbrauch"></div>
+<div class="karte"><h2>Schreibstil lernen</h2><p class="leise">Damit {a} WhatsApps genau so schreibt wie du:
+in WhatsApp den Chat öffnen → Name oben antippen → <b>Chat exportieren</b> → <b>Ohne Medien</b> → <b>In Dateien sichern</b>.
+Dann hier hochladen. Der Chat wird einmal ausgewertet und nicht gespeichert – {a} merkt sich nur den Stil.</p>
+<div class="neu"><input type="text" id="stilkontakt" placeholder="Kontakt, z. B. Schatz"></div>
+<div class="neu"><input type="text" id="stilich" placeholder="Dein Name im Chat (falls nötig)"></div>
+<div class="neu"><input type="file" id="stildatei" accept=".zip,.txt"><button class="knopf" id="stilknopf" type="button">Lernen</button></div>
+<p id="stilerg" class="leise"></p></div></section>
 
 <section class="ansicht" id="v-geplant" hidden><p class="leise">Erinnerungen und Nachkäufe, die {a} für dich im Blick hat.</p><div id="geplant"></div></section>
 </div>
@@ -257,9 +287,31 @@ w.onclick=async()=>{{await api('/api/geplant/'+encodeURIComponent(p.id),{{method
 const t=el('span','text');t.append(el('div','art',p.typ==='nachkauf'?'Nachkauf':'Erinnerung'),el('div',null,p.text));
 z.append(el('span','zeit',new Date(p.wann).toLocaleString('de-DE',{{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}})),t,w);k.append(z)}}box.append(k)}}
 
+function schluesselBytes(b){{const p='='.repeat((4-b.length%4)%4);const r=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))}}
+const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+async function push(){{const box=document.getElementById('pushkarte');box.innerHTML='';
+if(!('serviceWorker' in navigator)){{return}}let reg;try{{reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready}}catch(e){{return}}
+if(!('PushManager' in window)){{if(!standalone){{const k=karte('Mitteilungen von {a}');k.append(el('p','leise','Damit {a} dir Mitteilungen schicken kann: unten auf Teilen → „Zum Home-Bildschirm“, dann {a} von dort öffnen.'));box.append(k)}}return}}
+const abo=await reg.pushManager.getSubscription();
+if(abo){{post('/api/push/abo',abo.toJSON()).catch(()=>{{}});return}}
+const k=karte('Mitteilungen von {a}');k.append(el('p','leise','Erinnerungen, Nachkäufe, Briefing und Antworten, die länger dauern – direkt als Mitteilung, ohne Extra-App.'));
+const b=el('button','knopf','Mitteilungen erlauben');b.onclick=async()=>{{try{{const erlaubt=await Notification.requestPermission();
+if(erlaubt!=='granted'){{b.textContent='Nicht erlaubt – in den iPhone-Einstellungen änderbar';return}}
+const sk=await api('/api/push/schluessel');const neu=await reg.pushManager.subscribe({{userVisibleOnly:true,applicationServerKey:schluesselBytes(sk.schluessel)}});
+await post('/api/push/abo',neu.toJSON());await post('/api/push/test',{{}});box.innerHTML=''}}catch(e){{b.textContent='Fehler: '+e.message}}}};
+k.append(b);box.append(k)}}
+push();
+document.getElementById('stilknopf').onclick=async()=>{{const f=document.getElementById('stildatei').files[0],k=document.getElementById('stilkontakt').value.trim();
+const erg=document.getElementById('stilerg');if(!f||!k){{erg.textContent='Bitte Kontakt eintragen und Datei wählen.';return}}erg.textContent='Lerne deinen Stil …';
+try{{const r=await fetch(B+'/api/stil?key='+encodeURIComponent(K)+'&kontakt='+encodeURIComponent(k)+'&ich='+encodeURIComponent(document.getElementById('stilich').value.trim()),{{method:'POST',body:f}});
+if(!r.ok)throw new Error(await r.text());const d=await r.json();erg.textContent='Gelernt aus '+d.anzahl+' Nachrichten: '+d.stil;weiss()}}
+catch(e){{erg.textContent='Fehler: '+e.message}}}};
 let start=START;try{{start=localStorage.getItem('theo-reiter')||START}}catch(e){{}}if(START==='listen')start='listen';zeigen(start);
 document.addEventListener('visibilitychange',()=>{{if(!document.hidden){{const a=document.querySelector('.reiter [aria-selected=true]');if(a)zeigen(a.dataset.ziel)}}}});"""
-    return _seite(assistent, inhalt, js).replace("</style>", APP_STIL + "</style>", 1)
+    kopf = (f'<link rel="manifest" href="/manifest.webmanifest?key={escape(token)}">'
+            '<link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#2f6b4f">'
+            f'<meta name="apple-mobile-web-app-title" content="{a}"><meta name="apple-mobile-web-app-status-bar-style" content="default">')
+    return _seite(assistent, inhalt, js).replace("</style>", APP_STIL + "</style>", 1).replace("<title>", kopf + "<title>", 1)
 
 
 def listen(*, assistent: str, basis: str, token: str, person: str = "") -> str:

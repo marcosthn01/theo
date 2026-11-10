@@ -24,6 +24,7 @@ MAX_SCHRITTE = 10
 # Aufträge, bei denen Theo schon beim Werkzeugaufruf bestätigt („Steht drauf.“): Dann wird nur noch
 # ausgeführt, ohne zweite Runde bei Claude – spart pro Auftrag etwa eine Sekunde.
 SCHNELLE_WERKZEUGE = {
+    "push_senden",
     "einkauf_hinzufuegen", "einkauf_abhaken", "aufgabe_hinzufuegen", "aufgabe_erledigt", "termin_eintragen",
     "termin_aendern", "erinnerung", "merken", "nachricht_senden", "mail_markieren", "nachkauf_planen", "plan_loeschen",
 }
@@ -58,8 +59,10 @@ unabhängige Werkzeuge gleichzeitig auf. Nimm für Wetter, Orte, Öffnungszeiten
 die eigenen Werkzeuge, die sind kostenlos. Websuche nur, wenn die nicht reichen oder es um Aktuelles, \
 News, Preise oder Fakten geht. Wenn ein Werkzeug fehlschlägt, versuch einen anderen Weg (z. B. Websuche).
 
-Nachrichten: Der Nutzer sagt, WAS rüberkommen soll, du formulierst die Nachricht selbst – wie er sie \
-tippen würde: Ich-Form, locker, kurz, nie die indirekte Rede übernehmen. „Schreib Schatz, dass ich gleich \
+Nachrichten: Der Nutzer sagt, WAS rüberkommen soll, du formulierst die Nachricht selbst – wie ER sie \
+schreiben würde. Steht im Gedächtnis ein „Schreibstil mit <Person>“, triff genau diesen Ton (Anrede, Länge, \
+Emojis, Groß-/Kleinschreibung, typische Wörter). Sonst: Ich-Form, locker, kurz – nie die indirekte Rede \
+übernehmen. „Schreib Schatz, dass ich gleich \
 heimkomme“ → nachricht_senden(an="Schatz", text="Bin gleich zuhause 😘"). „Sag Tobi, dass ich 10 Minuten \
 später komme“ → „Hey Tobi, ich bin ca. 10 Minuten später da, sorry!“. „Schreib Schatz, dass wir nachher \
 noch Brot kaufen müssen“ → „Denk dran, wir müssen nachher noch Brot kaufen 🍞“. Ein Emoji ist okay. Kosenamen wie „Schatz“ so übernehmen, außer im \

@@ -26,7 +26,9 @@ from zoneinfo import ZoneInfo
 import anthropic
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from pathlib import Path
+
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from . import seiten
 from .ablage import DateiAblage, DriveAblage, Speicherstand
@@ -40,7 +42,9 @@ from .lernen import Lerner, art_von
 from .planer import Planer, Verbrauch
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
+from .stil import stil_lernen
 from .stimme import AUSWAHL, Stimme
+from .webpush import WebPush
 from .tools import Werkzeuge
 from .unterwegs import Unterwegs
 
@@ -85,6 +89,8 @@ class Dienste:
     einkauf: Einkauf
     planer: Planer | None = None
     stimme: Stimme | None = None
+    webpush: WebPush | None = None
+    lern_client: anthropic.AsyncAnthropic | None = None
     _plan_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hintergrund: set = field(default_factory=set)
     gesehen: deque = field(default_factory=lambda: deque(maxlen=500))
@@ -145,7 +151,14 @@ class Dienste:
         return task
 
     async def nachschicken(self, person: Person, text: str) -> bool:
-        """Antwort aufs Handy der Person: erst Push, sonst WhatsApp."""
+        """Aufs Handy der Person: Theo-App-Mitteilung, sonst ntfy, sonst WhatsApp."""
+        if self.webpush:
+            try:
+                url = f"{self.s.adresse.rstrip('/')}/app?key={person.nutzer.token}" if self.s.adresse else ""
+                if await self.webpush.senden(person.nutzer.id, self.s.name, text, url):
+                    return True
+            except Exception:
+                log.exception("Web Push fehlgeschlagen")
         if person.ntfy and await person.ntfy.senden(text):
             return True
         if self.whatsapp and person.nutzer.whatsapp_nummer:
@@ -168,6 +181,7 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
     ablage = DriveAblage(haupt_aufgaben.g) if haupt_aufgaben else DateiAblage(s.daten_ordner)
     planer = Planer(Speicherstand(ablage, "planer"), s.zeitzone)
     verbrauch = Verbrauch(Speicherstand(ablage, "verbrauch"))
+    webpush = WebPush(Speicherstand(ablage, "push"), http, s.adresse)
 
     personen: dict[str, Person] = {}
     for n in alle:
@@ -186,7 +200,12 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
         gedaechtnis = GoogleGedaechtnis(aufgaben, f"{s.name} – Gedächtnis") if aufgaben else DateiGedaechtnis(ordner)
         ntfy = Ntfy(s.ntfy_server, n.ntfy_topic, s.name, http) if n.ntfy_topic else None
 
-        async def aufs_handy(text: str, _ntfy=ntfy, _nummer=n.whatsapp_nummer) -> bool:
+        async def aufs_handy(text: str, _ntfy=ntfy, _nummer=n.whatsapp_nummer, _id=n.id) -> bool:
+            try:
+                if await webpush.senden(_id, s.name, text):
+                    return True
+            except Exception:
+                log.exception("Web Push fehlgeschlagen")
             if _ntfy and await _ntfy.senden(text):
                 return True
             return bool(whatsapp and _nummer and await whatsapp.senden(text, _nummer))
@@ -200,7 +219,7 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             unterwegs=Unterwegs(http, zuhause=n.zuhause, **unterwegs_basis),
             push_spaeter=(lambda text, um, _ntfy=ntfy: _ntfy.senden(f"⏰ {text}", um)) if ntfy else None,
             einkauf=einkauf,
-            aufs_handy=aufs_handy if (ntfy or (whatsapp and n.whatsapp_nummer)) else None,
+            aufs_handy=aufs_handy,
             puls=Puls(http, n.puls_url, n.puls_passwort) if n.puls_url and n.puls_passwort else None,
             planer=planer,
             verbrauch=verbrauch,
@@ -216,9 +235,12 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             lerner=Lerner(client, s.lern_modell, gedaechtnis, n.name) if s.lernen else None,
         )
         personen[n.id] = Person(n, assistent, ntfy, google_ok)
-    stimme = Stimme(http, s.stimme, openai_key=s.openai_key, elevenlabs_key=s.elevenlabs_key,
-                    stimmen={"openai": s.openai_stimme, "elevenlabs": s.elevenlabs_stimme, "edge": s.edge_stimme})
-    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme)
+    stimme = Stimme(http, s.stimme, openai_key=s.openai_key, elevenlabs_key=s.elevenlabs_key, google_key=s.google_tts_key,
+                    stimmen={"google": s.google_stimme, "openai": s.openai_stimme, "elevenlabs": s.elevenlabs_stimme,
+                             "edge": s.edge_stimme},
+                    zaehler=Speicherstand(ablage, "stimme"))
+    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme,
+                   webpush=webpush, lern_client=client)
 
 
 def _basis(s: Settings, request: Request) -> str:
@@ -272,7 +294,19 @@ def create_app(
                     "ja" if d.whatsapp and p.nutzer.whatsapp_nummer else "nein", "ja" if w.puls else "nein",
                 )
             log.info("Modell %s", s.model)
+
+            async def plan_schleife() -> None:
+                # Solange der Server wach ist (Wachhalte-Ping), werden Erinnerungen auf ~30 s genau ausgelöst.
+                while True:
+                    try:
+                        await d.plaene_ausfuehren()
+                    except Exception:
+                        log.exception("Planer")
+                    await asyncio.sleep(30)
+
+            schleife = asyncio.create_task(plan_schleife())
             yield
+            schleife.cancel()
 
     app = FastAPI(title=s.name, lifespan=lifespan, docs_url=None, redoc_url=None)
 
@@ -358,6 +392,84 @@ def create_app(
         weiter = antwort.rstrip().endswith("?") or s.gespraechsmodus
         return await antworten(antwort, aktion, weiter=weiter and not aktion)
 
+    # ------------------------------------------------------------------ Theo-App: Symbol, Manifest, Push
+
+    statisch = Path(__file__).parent / "statisch"
+
+    @app.get("/icon-192.png")
+    async def icon192() -> FileResponse:
+        return FileResponse(statisch / "icon-192.png", media_type="image/png")
+
+    @app.get("/icon-512.png")
+    async def icon512() -> FileResponse:
+        return FileResponse(statisch / "icon-512.png", media_type="image/png")
+
+    @app.get("/apple-touch-icon.png")
+    async def apple_icon() -> FileResponse:
+        return FileResponse(statisch / "apple-touch-icon.png", media_type="image/png")
+
+    @app.get("/manifest.webmanifest")
+    async def manifest(request: Request) -> JSONResponse:
+        p = person(request)
+        return JSONResponse({
+            "name": s.name, "short_name": s.name, "start_url": f"/app?key={p.nutzer.token}", "scope": "/",
+            "display": "standalone", "background_color": "#f6f5f2", "theme_color": "#2f6b4f", "lang": "de",
+            "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                      {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
+        }, media_type="application/manifest+json")
+
+    @app.get("/sw.js")
+    async def service_worker() -> Response:
+        return Response(seiten.SERVICE_WORKER, media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+    @app.get("/api/push/schluessel")
+    async def push_schluessel(request: Request) -> dict:
+        person(request)
+        return {"schluessel": await request.app.state.d.webpush.oeffentlicher_schluessel()}
+
+    @app.post("/api/push/abo")
+    async def push_abo(request: Request) -> dict:
+        p = person(request)
+        try:
+            await request.app.state.d.webpush.abonnieren(p.nutzer.id, await request.json())
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True}
+
+    @app.post("/api/push/test")
+    async def push_test(request: Request) -> dict:
+        p = person(request)
+        ok = await request.app.state.d.nachschicken(p, f"Hey {p.nutzer.name or ''}! Ab jetzt melde ich mich hier. 👋".replace("Hey !", "Hey!"))
+        return {"ok": ok}
+
+    # ------------------------------------------------------------------ Schreibstil aus WhatsApp-Export
+
+    @app.post("/api/stil")
+    async def api_stil(request: Request) -> dict:
+        p = person(request)
+        d: Dienste = request.app.state.d
+        kontakt = request.query_params.get("kontakt", "").strip()
+        if not kontakt:
+            raise HTTPException(400, "Mit wem ist der Chat? Bitte den Kontaktnamen eintragen.")
+        roh = await request.body()
+        if len(roh) > 20_000_000:
+            raise HTTPException(400, "Die Datei ist zu groß – bitte „Ohne Medien“ exportieren.")
+        try:
+            ergebnis = await stil_lernen(d.lern_client, s.lern_modell, roh, kontakt,
+                                         request.query_params.get("ich", "") or p.nutzer.name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        ged = p.assistent.werkzeuge.gedaechtnis
+        if ged:
+            alt = f"Person: Schreibstil mit {kontakt}:".casefold()
+            for e in await ged.alle():
+                if e["text"].casefold().startswith(alt):
+                    await ged.vergessen(e["id"])
+            await ged.merken(ergebnis["eintrag"])
+        p.assistent.gespraech.zuletzt = 0  # nächstes Gespräch kennt den Stil schon
+        return {k: v for k, v in ergebnis.items() if k != "eintrag"}
+
     @app.get("/stimme/probe")
     async def stimme_probe(request: Request) -> Response:
         """Zum Probehören auf der Übersichtsseite."""
@@ -438,12 +550,13 @@ def create_app(
         st = d.stimme
         stimmen = [
             {"anbieter": a, "aktiv": st.hat_zugang(a), "gewaehlt": st.stimmen[a], "haupt": st.haupt == a,
-             "variable": {"openai": "OPENAI_STIMME", "elevenlabs": "ELEVENLABS_STIMME", "edge": "EDGE_STIMME"}[a],
+             "variable": {"google": "GOOGLE_STIMME", "openai": "OPENAI_STIMME", "elevenlabs": "ELEVENLABS_STIMME",
+                          "edge": "EDGE_STIMME"}[a],
              "auswahl": AUSWAHL[a]}
-            for a in ("openai", "elevenlabs", "edge")
+            for a in ("google", "openai", "elevenlabs", "edge")
         ]
-        if not s.openai_key:
-            hinweise.append("Stimme wie bei ChatGPT: OPENAI_API_KEY eintragen (ca. 1–2 € im Monat), dann unten probehören.")
+        if not (s.google_tts_key or s.openai_key):
+            hinweise.append("Menschliche Stimme gratis: GOOGLE_TTS_KEY eintragen (siehe Anleitung), dann unten probehören.")
         return seiten.verwaltung(assistent=s.name, basis=_basis(s, request), personen=liste, hinweise=hinweise,
                                  stimmen=stimmen, token=p.nutzer.token)
 
