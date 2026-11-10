@@ -72,6 +72,8 @@ def einrichten(*, assistent: str, person: str, token: str, basis: str, kurzbefeh
 <b>Sonst</b>: Wörterbuchwert <i>antwort</i> → <b>Text sprechen</b> · <b>Ende Wenn</b></li>
 <li><b>Wörterbuchwert abrufen</b> <i>weiter</i> aus <i>Inhalte von URL</i> → <b>Wenn</b> hat beliebigen Wert → <b>Kurzbefehl ausführen</b> „{a}“ · <b>Ende Wenn</b></li></ol>
 <p class="leise">Einfacher: {escape(hauptnutzer or 'der Einrichter')} teilt den fertigen Kurzbefehl per Link – dann steht hier ein Knopf.</p>"""
+    schritt1 += (f'<p><b>Einfacher (Schlüssel steckt schon drin):</b> Im Block <i>Inhalte von URL abrufen</i> diese Adresse '
+                 f'einsetzen – dann ist der Header egal.</p>{_kopierfeld("url_mit_schluessel", f"{basis}/frage?format=json&key={_k(token)}")}')
     teile.append(f'<div class="karte"><h2><span class="nr">1</span>Siri-Kurzbefehl</h2>{schritt1}'
                  f'<p class="leise">Danach: Einstellungen → Siri → „Siri bei gesperrtem Gerät“ einschalten. '
                  f'Garmin-Uhr: Sprachassistent der Uhr starten und „{a}“ sagen.</p></div>')
