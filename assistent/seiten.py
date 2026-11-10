@@ -64,11 +64,13 @@ WhatsApp-Schreiben baut {escape(hauptnutzer or 'der Einrichter')} einmal und tei
                  f'<p class="leise">Danach: Einstellungen → Siri → „Siri bei gesperrtem Gerät“ einschalten. '
                  f'Garmin-Uhr: Sprachassistent der Uhr starten und „{a}“ sagen.</p></div>')
 
-    teile.append(f"""<div class="karte"><h2><span class="nr">2</span>Push-Nachrichten</h2>
-<p>Für Erinnerungen, das Morgen-Briefing und Antworten, die länger dauern.</p>
-<a class="knopf" href="{NTFY_APP}">App „ntfy“ laden</a>
-<p>In ntfy auf <b>+</b> tippen und dieses Thema abonnieren{'' if ntfy_server.rstrip('/') == 'https://ntfy.sh' else f' (Server: {escape(ntfy_server)})'}:</p>
-{_kopierfeld('thema', ntfy_topic)}<p class="leise">Das Thema ist geheim – wer es kennt, kann mitlesen.</p></div>""")
+    teile.append(f"""<div class="karte"><h2><span class="nr">2</span>{a}-App & Mitteilungen</h2>
+<p>Dein Tag auf einen Blick, die gemeinsamen Einkaufslisten, was {a} über dich gelernt hat, was er geplant hat –
+und seine Mitteilungen (Erinnerungen, Nachkäufe, Briefing).</p>
+<ol><li>Öffnen und unten auf <b>Teilen → „Zum Home-Bildschirm“</b></li>
+<li>{a} <b>vom Home-Bildschirm</b> öffnen → <b>„Mitteilungen erlauben“</b></li></ol>
+<a class="knopf" href="{basis}/app?key={token}">{a}-App öffnen</a>
+<p class="leise">Alternativ für Mitteilungen: App „ntfy“ und dieses geheime Thema abonnieren:</p>{_kopierfeld('thema', ntfy_topic)}</div>""")
 
     if google_moeglich:
         if google_verbunden:
@@ -78,11 +80,6 @@ WhatsApp-Schreiben baut {escape(hauptnutzer or 'der Einrichter')} einmal und tei
                  '„App nicht überprüft“ – das ist unsere eigene App: <i>Erweitert</i> → <i>Weiter</i>.</p>'
                  f'<a class="knopf" href="{basis}/google/verbinden?key={token}">Mit Google verbinden</a>')
         teile.append(f'<div class="karte"><h2><span class="nr">3</span>Google (optional)</h2>{g}</div>')
-
-    teile.append(f"""<div class="karte"><h2><span class="nr">{4 if google_moeglich else 3}</span>{a}-App</h2>
-<p>Dein Tag auf einen Blick, die gemeinsamen Einkaufslisten zum Abhaken, was {a} über dich gelernt hat und was er
-für dich geplant hat – plus ein Feld, um {a} zu schreiben. Öffnen, dann Teilen → <b>„Zum Home-Bildschirm“</b>.</p>
-<a class="knopf" href="{basis}/app?key={token}">{a}-App öffnen</a></div>""")
 
     if whatsapp_nummer_theo:
         if whatsapp_eingerichtet:
