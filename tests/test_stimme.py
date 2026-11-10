@@ -224,7 +224,7 @@ def test_selbsttest_und_schluessel_aufraeumen(tmp_path, monkeypatch):
     import anthropic as a
     from types import SimpleNamespace
 
-    monkeypatch.setenv("ANTHROPIC_API_KEY", " \"sk-ant-abc​123\n\" ")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", " \"Sk-ant-abc​123\n\" ")
     assert Settings().anthropic_api_key == "sk-ant-abc123"
 
     async def gut(**kw):

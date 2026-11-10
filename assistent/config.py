@@ -21,6 +21,14 @@ def _schluessel(name: str) -> str:
     return re.sub(r"[^\x21-\x7e]", "", os.environ.get(name, "")).strip("\"'`")
 
 
+def _anthropic_schluessel() -> str:
+    key = _schluessel("ANTHROPIC_API_KEY")
+    # Das iPhone macht gern „Sk-ant-…“ daraus – der Anfang ist immer klein.
+    if key[:7].lower() == "sk-ant-":
+        key = "sk-ant-" + key[7:]
+    return key
+
+
 def _flag(name: str, default: bool = False) -> bool:
     value = _env(name)
     if not value:
@@ -63,7 +71,7 @@ def _ableiten(geheim: str, zweck: str, laenge: int = 24) -> str:
 @dataclass
 class Settings:
     # Kern
-    anthropic_api_key: str = field(default_factory=lambda: _schluessel("ANTHROPIC_API_KEY"))
+    anthropic_api_key: str = field(default_factory=lambda: _anthropic_schluessel())
     token: str = field(default_factory=lambda: _env("ASSISTENT_TOKEN"))
     name: str = field(default_factory=lambda: _env("ASSISTENT_NAME", "Theo"))
     model: str = field(default_factory=lambda: _env("ASSISTENT_MODELL", "claude-haiku-5-5"))
