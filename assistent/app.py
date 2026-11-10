@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 import anthropic
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pathlib import Path
 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -765,6 +766,20 @@ def create_app(
             d.im_hintergrund(_whatsapp_beantworten(d, p, n))
         # Meta erwartet sofort ein 200, sonst wird die Nachricht erneut zugestellt.
         return {"ok": True}
+
+    @app.exception_handler(StarletteHTTPException)
+    async def nicht_gefunden(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 404:
+            # Am iPhone wird gern „/Einrichten“ draus – Groß-/Kleinschreibung einfach korrigieren.
+            klein = request.url.path.lower().rstrip("/") or "/"
+            pfade = {getattr(r, "path", "") for r in request.app.routes}
+            if klein != request.url.path and klein in pfade:
+                ziel = klein + (f"?{request.url.query}" if request.url.query else "")
+                return RedirectResponse(ziel, status_code=307)
+            if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+                return HTMLResponse(seiten.fehler(
+                    "Diese Seite gibt es nicht. Prüf die Adresse – z. B. …/einrichten?key=DEIN-SCHLÜSSEL (alles klein)."), 404)
+        return await http_fehler(request, exc)
 
     @app.exception_handler(HTTPException)
     async def http_fehler(request: Request, exc: HTTPException):

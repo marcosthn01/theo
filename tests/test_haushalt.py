@@ -139,3 +139,13 @@ def test_puls_werkzeug_nur_wenn_eingerichtet(tmp_path):
         c.post("/frage", params={"key": jenny.token}, json={"text": "Wie ist meine Recovery?"})
     namen = [{t["name"] for t in a["tools"]} for a in claude.anfragen]
     assert "puls_heute" in namen[0] and "puls_heute" not in namen[1]
+
+
+def test_gross_geschriebene_adresse_wird_korrigiert(tmp_path):
+    app, _ = _app(FakeClaude([]), tmp_path)
+    with TestClient(app) as c:
+        r = c.get("/Einrichten", params={"key": TOKEN}, follow_redirects=False)
+        assert r.status_code == 307 and r.headers["location"] == f"/einrichten?key={TOKEN}"
+        assert "Theo einrichten" in c.get("/Einrichten", params={"key": TOKEN}).text
+        falsch = c.get("/gibtsnicht", headers={"accept": "text/html"})
+        assert falsch.status_code == 404 and "einrichten?key=" in falsch.text
