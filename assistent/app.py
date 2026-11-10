@@ -20,7 +20,7 @@ from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 import anthropic
@@ -174,7 +174,7 @@ class Dienste:
         """Aufs Handy der Person: Theo-App-Mitteilung, sonst ntfy, sonst WhatsApp."""
         if self.webpush:
             try:
-                url = f"{self.s.adresse.rstrip('/')}/app?key={person.nutzer.token}" if self.s.adresse else ""
+                url = f"{self.s.adresse.rstrip('/')}/app?key={quote(person.nutzer.token, safe='')}" if self.s.adresse else ""
                 if await self.webpush.senden(person.nutzer.id, self.s.name, text, url):
                     return True
             except Exception:
@@ -340,6 +340,8 @@ def create_app(
             or request.headers.get("x-token", "")
             or request.query_params.get("key", "")
         )
+        # Render erzeugt Schlüssel mit „+“, „/“ und „=“. In einer Web-Adresse wird „+“ zum Leerzeichen – zurückdrehen.
+        geliefert = geliefert.strip().replace(" ", "+")
         p = request.app.state.d.fuer_token(geliefert)
         if p is None:
             raise HTTPException(401, "Falscher Schlüssel.")
@@ -435,7 +437,7 @@ def create_app(
     async def manifest(request: Request) -> JSONResponse:
         p = person(request)
         return JSONResponse({
-            "name": s.name, "short_name": s.name, "start_url": f"/app?key={p.nutzer.token}", "scope": "/",
+            "name": s.name, "short_name": s.name, "start_url": f"/app?key={quote(p.nutzer.token, safe='')}", "scope": "/",
             "display": "standalone", "background_color": "#f6f5f2", "theme_color": "#2f6b4f", "lang": "de",
             "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
                       {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],

@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import json
 from html import escape
+from urllib.parse import quote
+
+
+def _k(token: str) -> str:
+    """Schlüssel sicher in eine Adresse einbauen (Render-Schlüssel enthalten +, / und =)."""
+    return quote(token, safe="")
 
 NTFY_APP = "https://apps.apple.com/app/ntfy/id1625396347"
 
@@ -73,7 +79,7 @@ def einrichten(*, assistent: str, person: str, token: str, basis: str, kurzbefeh
 und seine Mitteilungen (Erinnerungen, Nachkäufe, Briefing).</p>
 <ol><li>Öffnen und unten auf <b>Teilen → „Zum Home-Bildschirm“</b></li>
 <li>{a} <b>vom Home-Bildschirm</b> öffnen → <b>„Mitteilungen erlauben“</b></li></ol>
-<a class="knopf" href="{basis}/app?key={token}">{a}-App öffnen</a>
+<a class="knopf" href="{basis}/app?key={_k(token)}">{a}-App öffnen</a>
 <p class="leise">Alternativ für Mitteilungen: App „ntfy“ und dieses geheime Thema abonnieren:</p>{_kopierfeld('thema', ntfy_topic)}</div>""")
 
     if google_moeglich:
@@ -82,7 +88,7 @@ und seine Mitteilungen (Erinnerungen, Nachkäufe, Briefing).</p>
         else:
             g = (f'<p>Damit {a} deinen Kalender, deine Gmail-Mails, Kontakte und To-dos kennt. Google warnt '
                  '„App nicht überprüft“ – das ist unsere eigene App: <i>Erweitert</i> → <i>Weiter</i>.</p>'
-                 f'<a class="knopf" href="{basis}/google/verbinden?key={token}">Mit Google verbinden</a>')
+                 f'<a class="knopf" href="{basis}/google/verbinden?key={_k(token)}">Mit Google verbinden</a>')
         teile.append(f'<div class="karte"><h2><span class="nr">3</span>Google (optional)</h2>{g}</div>')
 
     if whatsapp_nummer_theo:
@@ -97,7 +103,7 @@ und seine Mitteilungen (Erinnerungen, Nachkäufe, Briefing).</p>
 oder teste hier:</p><input type="text" id="frage" value="Hallo {a}, was kannst du alles?">
 <button class="knopf" onclick="testen()">Fragen</button><p id="antwort"></p></div>""")
     js = f"""async function testen(){{const a=document.getElementById('antwort');a.textContent='…';
-try{{const r=await fetch('{basis}/frage?key={token}',{{method:'POST',headers:{{'Content-Type':'application/json'}},
+try{{const r=await fetch('{basis}/frage?key={_k(token)}',{{method:'POST',headers:{{'Content-Type':'application/json'}},
 body:JSON.stringify({{text:document.getElementById('frage').value,kanal:'Einrichtungsseite'}})}});a.textContent=await r.text()}}
 catch(e){{a.textContent='Fehler: '+e}}}}"""
     return _seite(f"{assistent} einrichten", "".join(teile), js)
@@ -108,7 +114,7 @@ def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: li
     a = escape(assistent)
     teile = [f"<h1>{a} – Übersicht</h1><p class='leise'>Nur für dich. Schick jeder Person ihren eigenen Einrichtungs-Link.</p>"]
     for i, p in enumerate(personen):
-        link = f"{basis}/einrichten?key={p['token']}"
+        link = f"{basis}/einrichten?key={_k(p['token'])}"
         status = " · ".join(
             f"<span class='{'ok' if an else 'warn'}'>{escape(n)} {'✓' if an else '–'}</span>" for n, an in p["status"]
         )
@@ -131,7 +137,7 @@ und hört nie auf zu sprechen. Am Monatsersten geht der Zähler wieder auf null.
             continue
         zeilen = []
         for wert, beschreibung in st["auswahl"]:
-            src = f"{basis}/stimme/probe?key={token}&anbieter={st['anbieter']}&stimme={wert}"
+            src = f"{basis}/stimme/probe?key={_k(token)}&anbieter={st['anbieter']}&stimme={wert}"
             gewaehlt = " <span class='ok'>✓ eingestellt</span>" if wert == st["gewaehlt"] else ""
             zeilen.append(f"<div class='zeile'><label><b>{escape(beschreibung)}</b>{gewaehlt}<br>"
                           f"<span class='leise'>{escape(st['variable'])}={escape(wert)}</span></label>"
@@ -340,7 +346,7 @@ k.append(b);box.append(k)}}
 push();
 let start=START==='listen'?'listen':lies('theo-reiter',START);if(!document.getElementById('v-'+start))start='chat';zeigen(start);
 document.addEventListener('visibilitychange',()=>{{if(!document.hidden){{const a=document.querySelector('.reiter [aria-selected=true]');if(a&&a.dataset.ziel!=='chat')zeigen(a.dataset.ziel)}}}});"""
-    kopf = (f'<link rel="manifest" href="/manifest.webmanifest?key={escape(token)}">'
+    kopf = (f'<link rel="manifest" href="/manifest.webmanifest?key={_k(token)}">'
             '<link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#2f6b4f">'
             f'<meta name="apple-mobile-web-app-title" content="{a}"><meta name="apple-mobile-web-app-status-bar-style" content="default">')
     return _seite(assistent, inhalt, js).replace("</style>", APP_STIL + "</style>", 1).replace("<title>", kopf + "<title>", 1)

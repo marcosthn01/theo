@@ -149,3 +149,14 @@ def test_gross_geschriebene_adresse_wird_korrigiert(tmp_path):
         assert "Theo einrichten" in c.get("/Einrichten", params={"key": TOKEN}).text
         falsch = c.get("/gibtsnicht", headers={"accept": "text/html"})
         assert falsch.status_code == 404 and "einrichten?key=" in falsch.text
+
+
+def test_schluessel_mit_plus_zeichen_im_link(tmp_path):
+    token = "Ab+c/d3f=Gh+ij"
+    claude = FakeClaude([])
+    s = Settings(anthropic_api_key="x", token=token, nutzername="Marcos", daten_ordner=str(tmp_path), adresse="https://theo.example")
+    with TestClient(create_app(s, client=claude, http_transport=httpx.MockTransport(FakeNetz()))) as c:
+        # so wie Safari es schickt, wenn man den Schlüssel unkodiert in die Adresse kopiert
+        r = c.get("/einrichten?key=Ab+c/d3f=Gh+ij")
+        assert r.status_code == 200 and "Theo einrichten" in r.text
+        assert c.get("/einrichten", params={"key": token}).status_code == 200
