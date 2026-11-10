@@ -52,14 +52,17 @@ def einrichten(*, assistent: str, person: str, token: str, basis: str, kurzbefeh
 <a class="knopf" href="{escape(kurzbefehl_link)}">Kurzbefehl hinzufügen</a>
 <p>Beim Hinzufügen fragt das iPhone nach deinem Schlüssel. Füge diesen ein:</p>{_kopierfeld('schluessel', token)}"""
     else:
-        schritt1 = f"""<p>Damit du „Hey Siri, {a}“ sagen kannst. In der App <b>Kurzbefehle</b> auf <b>+</b> tippen, Name „{a}“:</p>
-<ol><li><b>Nach Eingabe fragen</b> – Frage: <i>Ja?</i></li>
-<li><b>Inhalte von URL abrufen</b> – diese Adresse einfügen, Methode <b>POST</b>, Anfragetext <b>JSON</b> mit Feld <i>text</i> = <i>Bereitgestellte Eingabe</i>:</li></ol>
-{_kopierfeld('url', f'{basis}/frage?key={token}')}
-<ol start="3"><li><b>Ergebnis anzeigen</b> – mit <i>Inhalte von URL</i></li>
-<li>Optional: <b>Wenn</b> Inhalte von URL <b>endet mit</b> „?“ → <b>Kurzbefehl ausführen</b>: {a}</li></ol>
-<p class="leise">Das ist die einfache Version mit Siri-Stimme. Die volle Version mit natürlicher Stimme, Gespräch und
-WhatsApp-Schreiben baut {escape(hauptnutzer or 'der Einrichter')} einmal und teilt sie – dann steht hier ein Knopf.</p>"""
+        schritt1 = f"""<p>Damit du „Hey Siri, {a}“ sagen kannst. App <b>Kurzbefehle</b> → <b>+</b> → Name „{a}“, dann der Reihe nach:</p>
+<ol><li><b>Text</b> → deinen Schlüssel einfügen:</li></ol>{_kopierfeld('schluessel', token)}
+<ol start="2"><li><b>Nach Eingabe fragen</b> → Frage <i>Ja?</i></li>
+<li><b>Inhalte von URL abrufen</b> → URL (unten) · Methode <b>POST</b> · Header <i>Authorization</i> = <i>Bearer </i>+ Variable <i>Text</i> · Anfragetext <b>JSON</b>: <i>text</i> = <i>Bereitgestellte Eingabe</i></li></ol>
+{_kopierfeld('url', f'{basis}/frage?format=json&stimme=geraet')}
+<ol start="4"><li><b>Wörterbuchwert abrufen</b> → <i>nachricht_an</i></li>
+<li><b>Wenn</b> Wörterbuchwert <b>hat beliebigen Wert</b>: <b>Kontakte finden</b> (Name enthält Wörterbuchwert, Limit 1) →
+<b>Wörterbuchwert abrufen</b> <i>nachricht_text</i> aus <i>Inhalte von URL</i> → <b>Nachricht senden</b> (die von <b>WhatsApp</b>) an <i>Kontakte</i> · <b>Ende Wenn</b></li>
+<li><b>Wörterbuchwert abrufen</b> <i>antwort</i> aus <i>Inhalte von URL</i> → <b>Text sprechen</b> (deine Premium-Stimme)</li>
+<li><b>Wörterbuchwert abrufen</b> <i>weiter</i> aus <i>Inhalte von URL</i> → <b>Wenn</b> ist <i>ja</i> → <b>Kurzbefehl ausführen</b> „{a}“ · <b>Ende Wenn</b></li></ol>
+<p class="leise">Einfacher: {escape(hauptnutzer or 'der Einrichter')} teilt den fertigen Kurzbefehl per Link – dann steht hier ein Knopf.</p>"""
     teile.append(f'<div class="karte"><h2><span class="nr">1</span>Siri-Kurzbefehl</h2>{schritt1}'
                  f'<p class="leise">Danach: Einstellungen → Siri → „Siri bei gesperrtem Gerät“ einschalten. '
                  f'Garmin-Uhr: Sprachassistent der Uhr starten und „{a}“ sagen.</p></div>')

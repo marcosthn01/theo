@@ -175,3 +175,36 @@ def test_stimme_probehoeren_und_vorwaermen(tmp_path):
         v = c.get("/verwaltung", params={"key": TOKEN}).text
         assert "Edge (kostenlos)" in v and "EDGE_STIMME=de-DE-ConradNeural" in v and "GOOGLE_TTS_KEY" in v
         assert c.get("/").text == "Theo läuft."
+
+
+def test_geraetestimme_spart_die_audiodatei(tmp_path):
+    claude = FakeClaude([antwort(text("Steht drauf."), tool("einkauf_hinzufuegen", {"laden": "Rewe", "artikel": ["Brot"]}))])
+    app, _ = _app(claude, tmp_path)
+    with TestClient(app) as c:
+        app.state.d.stimme.__class__ = FakeStimme
+        aufrufe = []
+        original = FakeStimme._edge
+
+        async def zaehlen(self, t, stimme):
+            aufrufe.append(t)
+            return await original(self, t, stimme)
+
+        FakeStimme._edge = zaehlen
+        try:
+            r = c.post("/frage", params={"key": TOKEN, "format": "json", "stimme": "geraet"}, json={"text": "Brot fehlt"}).json()
+        finally:
+            FakeStimme._edge = original
+    assert r["antwort"] == "Steht drauf." and r["audio"] == "" and aufrufe == []
+
+
+def test_bei_fehler_kein_weiterzuhoeren(tmp_path):
+    import anthropic as a
+
+    async def kaputt(**kw):
+        raise a.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
+
+    from types import SimpleNamespace
+    app, _ = _app(SimpleNamespace(messages=SimpleNamespace(create=kaputt), beta=None), tmp_path, stimme="aus")
+    with TestClient(app) as c:
+        r = _json_frage(c, "Was steht heute an?").json()
+    assert r["antwort"].startswith("Ich erreiche Claude") and r["weiter"] == "nein" and r["nachricht_an"] == ""

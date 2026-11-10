@@ -272,22 +272,21 @@ Aktionen der Reihe nach hinzufügen:
 |---|---|---|
 | 1 | **Text** | `HIER-SCHLUESSEL` |
 | 2 | **Nach Eingabe fragen** | Frage `Ja?` |
-| 3 | **Inhalte von URL abrufen** | URL `https://DEINE-ADRESSE/frage?format=json` · Methode **POST** · Header `Authorization` = `Bearer ` + *Text* · Anfragetext **JSON**: `text` = *Bereitgestellte Eingabe* |
-| 4 | **Wörterbuchwert abrufen** | Schlüssel `nachricht_an` aus *Inhalte von URL* |
+| 3 | **Inhalte von URL abrufen** | URL `https://DEINE-ADRESSE/frage?format=json&stimme=geraet` · Methode **POST** · Header `Authorization` = `Bearer ` + *Text* · Anfragetext **JSON**: `text` = *Bereitgestellte Eingabe* |
+| 4 | **Wörterbuchwert abrufen** | `nachricht_an` aus *Inhalte von URL* |
 | 5 | **Wenn** *Wörterbuchwert* **hat beliebigen Wert** | |
 | 6 | → **Kontakte finden** | *Name* **enthält** *Wörterbuchwert*, Limit 1 |
-| 7 | → **Wörterbuchwert abrufen** | Schlüssel `nachricht_text` aus *Inhalte von URL* |
-| 8 | → **Nachricht senden** (die Aktion von **WhatsApp**) | Nachricht = *Wörterbuchwert*, Empfänger = *Kontakte* |
+| 7 | → **Wörterbuchwert abrufen** | `nachricht_text` aus *Inhalte von URL* |
+| 8 | → **Nachricht senden** (die Aktion von **WhatsApp**) | Nachricht = *Wörterbuchwert*, Empfänger = *Kontakte*, „Beim Ausführen anzeigen“ aus |
 | 9 | **Ende Wenn** | |
-| 10 | **Wörterbuchwert abrufen** | Schlüssel `audio` aus *Inhalte von URL* |
-| 11 | **Wenn** *Wörterbuchwert* **hat beliebigen Wert** | |
-| 12 | → **Inhalte von URL abrufen** | URL = *Wörterbuchwert* |
-| 13 | → **Ton abspielen** | *Inhalte von URL* |
-| 14 | **Sonst** | |
-| 15 | → **Wörterbuchwert abrufen** `antwort` → **Text sprechen** | Stimme: deine Premium- oder Siri-Stimme (siehe „Die Stimme“) |
-| 16 | **Ende Wenn** | |
-| 17 | **Wörterbuchwert abrufen** | Schlüssel `weiter` aus *Inhalte von URL* |
-| 18 | **Wenn** *Wörterbuchwert* **ist** `ja` → **Kurzbefehl ausführen** *Theo* | so wird es ein Gespräch |
+| 10 | **Wörterbuchwert abrufen** | `antwort` aus *Inhalte von URL* |
+| 11 | **Text sprechen** | *Wörterbuchwert* · Stimme: deine Premium- oder Siri-Stimme |
+| 12 | **Wörterbuchwert abrufen** | `weiter` aus *Inhalte von URL* |
+| 13 | **Wenn** *Wörterbuchwert* **ist** `ja` → **Kurzbefehl ausführen** *Theo* → **Ende Wenn** | so wird es ein Gespräch |
+
+Mit `stimme=geraet` spricht das iPhone selbst. Das ist gratis, unbegrenzt und etwas schneller. Wer
+lieber die Server-Stimme will, lässt `&stimme=geraet` weg und ersetzt Schritt 10–11 durch: Wörterbuchwert
+`audio` → *Inhalte von URL abrufen* → *Ton abspielen*.
 
 Danach in den Details des Kurzbefehls eine **Importfrage** zum Textfeld aus Schritt 1 hinzufügen,
 z. B. „Dein persönlicher Theo-Schlüssel (steht auf deiner Einrichtungsseite)“. Wo genau das steht,

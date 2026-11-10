@@ -366,18 +366,20 @@ def create_app(
         kanal = str(daten.get("kanal") or request.query_params.get("kanal", "Siri"))
         standort = _standort(daten.get("standort", request.query_params.get("standort", "")))
         als_json = request.query_params.get("format") == "json" or daten.get("format") == "json"
+        # stimme=geraet: das iPhone spricht selbst (Kurzbefehl „Text sprechen“) – dann keine Audiodatei erzeugen
+        geraetestimme = (request.query_params.get("stimme") or daten.get("stimme")) == "geraet"
 
         vorab_stimme: dict[str, asyncio.Task] = {}
 
         def vorab(t: str) -> None:
-            if als_json and d.stimme and d.stimme.aktiv and t not in vorab_stimme:
+            if als_json and not geraetestimme and d.stimme and d.stimme.aktiv and t not in vorab_stimme:
                 vorab_stimme[t] = d.im_hintergrund(d.stimme.sprechen(t))
 
         async def antworten(antwort: str, aktion: dict | None = None, weiter: bool = False) -> Response:
             if not als_json:
                 return PlainTextResponse(antwort)
             audio = ""
-            if d.stimme and d.stimme.aktiv:
+            if d.stimme and d.stimme.aktiv and not geraetestimme:
                 mp3 = await (vorab_stimme.get(antwort) or d.stimme.sprechen(antwort))
                 if mp3:
                     audio = f"{_basis(s, request)}/audio/{d.stimme.ablegen(mp3)}.mp3"

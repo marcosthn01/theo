@@ -21,6 +21,7 @@ log = logging.getLogger("assistent.agent")
 
 WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 MAX_SCHRITTE = 10
+FEHLER = {"fehler": True}  # markiert Fehlerantworten: dann hört der Kurzbefehl nicht weiter zu
 # Aufträge, bei denen Theo schon beim Werkzeugaufruf bestätigt („Steht drauf.“): Dann wird nur noch
 # ausgeführt, ohne zweite Runde bei Claude – spart pro Auftrag etwa eine Sekunde.
 SCHNELLE_WERKZEUGE = {
@@ -345,15 +346,15 @@ class Assistent:
             except anthropic.APIStatusError as e:
                 log.exception("Claude-API Fehler")
                 if e.status_code == 401:
-                    return "Mein API-Schlüssel funktioniert nicht. Bitte ANTHROPIC_API_KEY prüfen.", None
+                    return "Mein API-Schlüssel funktioniert nicht. Bitte ANTHROPIC_API_KEY prüfen.", FEHLER
                 if e.status_code == 402 or "credit" in str(e).lower():
-                    return "Mein Claude-Guthaben ist leer. Bitte in der Anthropic Console aufladen.", None
+                    return "Mein Claude-Guthaben ist leer. Bitte in der Anthropic Console aufladen.", FEHLER
                 if e.status_code in (429, 529):
-                    return "Ich bin gerade überlastet. Probier's gleich nochmal.", None
-                return "Da ist bei mir gerade was schiefgelaufen. Probier's nochmal.", None
+                    return "Ich bin gerade überlastet. Probier's gleich nochmal.", FEHLER
+                return "Da ist bei mir gerade was schiefgelaufen. Probier's nochmal.", FEHLER
             except anthropic.APIConnectionError:
                 log.exception("Claude nicht erreichbar")
-                return "Ich erreiche Claude gerade nicht. Probier's gleich nochmal.", None
+                return "Ich erreiche Claude gerade nicht. Probier's gleich nochmal.", FEHLER
 
             g.messages = messages
             g.zuletzt = time.time()
