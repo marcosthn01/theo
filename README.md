@@ -118,28 +118,22 @@ Normale Fragen sollten so nach wenigen Sekunden beantwortet sein. Gemessen habe 
 Theo läuft auf einem eigenen kleinen Server in der Cloud (Render, Frankfurt). Dein Laptop kann aus
 sein, und diesen Chat braucht Theo auch nicht. Die ganze Einrichtung geht am Handy.
 
-## Die Stimme: unbegrenzt und gratis
+## Die Stimme
 
-Theo nutzt standardmäßig nur Stimmen ohne Kontingent. Dir geht also nie die Stimme aus:
+Theo spricht mit Googles **Chirp 3 HD**-Stimmen, auf dem Niveau des ChatGPT-Sprachmodus.
 
-| Stimme | Klang | Kosten | Wie |
-|---|---|---|---|
-| **iPhone-Premium- und Siri-Stimmen** (empfohlen) | die natürlichsten Gratis-Stimmen, auf dem Gerät, ohne Verzögerung | gratis, unbegrenzt, offline | einmal laden (siehe unten), der Kurzbefehl spricht damit |
-| **Edge-Neuralstimme** (Server) | gut, natürlich, etwas Vorlese-Ton | gratis, unbegrenzt, ohne Konto | ist voreingestellt (`ASSISTENT_STIMME=auto`) |
+- **Kostet nichts:** Google schenkt jeden Monat 1 Mio. Zeichen. Das sind etwa 8.000 Antworten oder
+  270 am Tag. Normale Nutzung liegt bei wenigen Prozent davon.
+- **Geht nie aus:** Theo zählt mit. Kurz vor der Grenze, bei 900.000 Zeichen, spricht er automatisch
+  mit der kostenlosen Edge-Stimme weiter. Am Monatsersten ist wieder Chirp dran. Es kostet also
+  nie etwas und verstummt nie.
+- **Durchsichtig:** Deine Übersicht (`/verwaltung`) zeigt, wie viel diesen Monat genutzt ist. Dort
+  kannst du die Stimmen auch probehören und eine andere auswählen (`GOOGLE_STIMME=…`).
+- **Doppelt abgesichert:** Google verlangt eine hinterlegte Karte. In der Anleitung setzt du deshalb
+  zusätzlich ein Budget von 1 € mit Mail-Warnung.
 
-So bekommst du die beste iPhone-Stimme:
-1. *Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch*.
-2. Eine Stimme mit **„(Premium)“** oder **„(Erweitert)“** oder eine Siri-Stimme laden.
-3. Im Kurzbefehl bei **„Text sprechen“** genau diese Stimme auswählen.
-
-Willst du nur die iPhone-Stimme, setz `ASSISTENT_STIMME=aus`. Dann schickt der Server keine eigene
-Audiodatei, und das iPhone spricht selbst. Das geht etwa eine halbe Sekunde schneller.
-
-Google und OpenAI lassen sich weiterhin einschalten (`GOOGLE_TTS_KEY`, `OPENAI_API_KEY`). Die
-haben aber ein Kontingent bzw. kosten Geld und sind deshalb nicht voreingestellt.
-
-**In der Theo-App** ist der Ton standardmäßig aus, damit du tippen kannst, wenn du gerade nicht
-sprechen kannst. Mit 🔊 oben rechts schaltest du ihn an.
+Ganz ohne Kontingent ginge nur die Edge-Stimme (`ASSISTENT_STIMME=edge`) oder die eigene
+iPhone-Stimme (`&stimme=geraet` in der Kurzbefehl-URL). Beide klingen hörbar nach Vorlesestimme.
 
 ## Mitteilungen
 
@@ -271,22 +265,24 @@ Aktionen der Reihe nach hinzufügen:
 | # | Aktion | Einstellung |
 |---|---|---|
 | 1 | **Text** | `HIER-SCHLUESSEL` |
-| 2 | **Nach Eingabe fragen** | Frage `Ja?` |
-| 3 | **Inhalte von URL abrufen** | URL `https://DEINE-ADRESSE/frage?format=json&stimme=geraet` · Methode **POST** · Header `Authorization` = `Bearer ` + *Text* · Anfragetext **JSON**: `text` = *Bereitgestellte Eingabe* |
+| 2 | **Text diktieren** | Zuhören beenden: *nach Pause*. Kein Siri-„Ja?“, Theo hört direkt zu. |
+| 3 | **Inhalte von URL abrufen** | URL `https://DEINE-ADRESSE/frage?format=json` · Methode **POST** · Header `Authorization` = `Bearer ` + *Text* · Anfragetext **JSON**: `text` = *Diktierter Text* |
 | 4 | **Wörterbuchwert abrufen** | `nachricht_an` aus *Inhalte von URL* |
 | 5 | **Wenn** *Wörterbuchwert* **hat beliebigen Wert** | |
 | 6 | → **Kontakte finden** | *Name* **enthält** *Wörterbuchwert*, Limit 1 |
 | 7 | → **Wörterbuchwert abrufen** | `nachricht_text` aus *Inhalte von URL* |
 | 8 | → **Nachricht senden** (die Aktion von **WhatsApp**) | Nachricht = *Wörterbuchwert*, Empfänger = *Kontakte*, „Beim Ausführen anzeigen“ aus |
 | 9 | **Ende Wenn** | |
-| 10 | **Wörterbuchwert abrufen** | `antwort` aus *Inhalte von URL* |
-| 11 | **Text sprechen** | *Wörterbuchwert* · Stimme: deine Premium- oder Siri-Stimme |
-| 12 | **Wörterbuchwert abrufen** | `weiter` aus *Inhalte von URL* |
-| 13 | **Wenn** *Wörterbuchwert* **ist** `ja` → **Kurzbefehl ausführen** *Theo* → **Ende Wenn** | so wird es ein Gespräch |
+| 10 | **Wörterbuchwert abrufen** | `audio` aus *Inhalte von URL* |
+| 11 | **Wenn** *Wörterbuchwert* **hat beliebigen Wert** | |
+| 12 | → **Inhalte von URL abrufen** → **Ton abspielen** | URL = *Wörterbuchwert* (Theos Stimme) |
+| 13 | **Sonst** → **Wörterbuchwert abrufen** `antwort` → **Text sprechen** | nur falls die Stimme mal fehlt |
+| 14 | **Ende Wenn** | |
+| 15 | **Wörterbuchwert abrufen** | `weiter` aus *Inhalte von URL* |
+| 16 | **Wenn** *Wörterbuchwert* **ist** `ja` → **Kurzbefehl ausführen** *Theo* → **Ende Wenn** | so wird es ein Gespräch |
 
-Mit `stimme=geraet` spricht das iPhone selbst. Das ist gratis, unbegrenzt und etwas schneller. Wer
-lieber die Server-Stimme will, lässt `&stimme=geraet` weg und ersetzt Schritt 10–11 durch: Wörterbuchwert
-`audio` → *Inhalte von URL abrufen* → *Ton abspielen*.
+Falls „Text diktieren“ bei deinem iOS per Siri nicht zuhört, nimm stattdessen **Nach Eingabe fragen**
+(Frage leer lassen oder „Ja?“).
 
 Danach in den Details des Kurzbefehls eine **Importfrage** zum Textfeld aus Schritt 1 hinzufügen,
 z. B. „Dein persönlicher Theo-Schlüssel (steht auf deiner Einrichtungsseite)“. Wo genau das steht,

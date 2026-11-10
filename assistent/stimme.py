@@ -107,6 +107,14 @@ class Stimme:
         await self.zaehler.schreiben()
         return True
 
+    async def google_verbrauch(self) -> dict:
+        """Wie viel vom Gratis-Kontingent diesen Monat verbraucht ist (für die Übersicht)."""
+        if self.zaehler is None:
+            return {"zeichen": 0, "grenze": GOOGLE_FREI_ZEICHEN}
+        daten = await self.zaehler.lesen()
+        zeichen = daten.get("zeichen", 0) if daten.get("monat") == time.strftime("%Y-%m") else 0
+        return {"zeichen": zeichen, "grenze": GOOGLE_FREI_ZEICHEN}
+
     async def _google(self, text: str, stimme: str) -> bytes:
         if not await self._google_frei(len(text)):
             raise RuntimeError("Gratis-Kontingent für diesen Monat aufgebraucht")

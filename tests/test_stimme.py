@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -208,3 +209,11 @@ def test_bei_fehler_kein_weiterzuhoeren(tmp_path):
     with TestClient(app) as c:
         r = _json_frage(c, "Was steht heute an?").json()
     assert r["antwort"].startswith("Ich erreiche Claude") and r["weiter"] == "nein" and r["nachricht_an"] == ""
+
+
+def test_uebersicht_zeigt_stimmen_verbrauch(tmp_path):
+    (tmp_path / "stimme.json").write_text(json.dumps({"monat": time.strftime("%Y-%m"), "zeichen": 12345}))
+    app, _ = _app(FakeClaude([]), tmp_path, google_tts_key="g")
+    with TestClient(app) as c:
+        v = c.get("/verwaltung", params={"key": TOKEN}).text
+    assert "12.345 von 900.000 Zeichen" in v and "Ersatzstimme" in v and "Google Chirp 3 HD" in v

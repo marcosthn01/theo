@@ -578,9 +578,10 @@ def create_app(
             for a in ("google", "openai", "elevenlabs", "edge")
         ]
         if not (s.google_tts_key or s.openai_key):
-            hinweise.append("Menschliche Stimme gratis: GOOGLE_TTS_KEY eintragen (siehe Anleitung), dann unten probehören.")
+            hinweise.append("Stimme wie bei ChatGPT, gratis: GOOGLE_TTS_KEY eintragen (Anleitung Schritt 2), dann unten probehören.")
+        verbrauch = await st.google_verbrauch() if st.hat_zugang("google") else None
         return seiten.verwaltung(assistent=s.name, basis=_basis(s, request), personen=liste, hinweise=hinweise,
-                                 stimmen=stimmen, token=p.nutzer.token)
+                                 stimmen=stimmen, token=p.nutzer.token, stimme_verbrauch=verbrauch)
 
     @app.get("/app", response_class=HTMLResponse)
     async def app_seite(request: Request) -> str:

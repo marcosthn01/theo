@@ -54,13 +54,14 @@ def einrichten(*, assistent: str, person: str, token: str, basis: str, kurzbefeh
     else:
         schritt1 = f"""<p>Damit du „Hey Siri, {a}“ sagen kannst. App <b>Kurzbefehle</b> → <b>+</b> → Name „{a}“, dann der Reihe nach:</p>
 <ol><li><b>Text</b> → deinen Schlüssel einfügen:</li></ol>{_kopierfeld('schluessel', token)}
-<ol start="2"><li><b>Nach Eingabe fragen</b> → Frage <i>Ja?</i></li>
-<li><b>Inhalte von URL abrufen</b> → URL (unten) · Methode <b>POST</b> · Header <i>Authorization</i> = <i>Bearer </i>+ Variable <i>Text</i> · Anfragetext <b>JSON</b>: <i>text</i> = <i>Bereitgestellte Eingabe</i></li></ol>
-{_kopierfeld('url', f'{basis}/frage?format=json&stimme=geraet')}
+<ol start="2"><li><b>Text diktieren</b> (Zuhören beenden: <i>nach Pause</i>)</li>
+<li><b>Inhalte von URL abrufen</b> → URL (unten) · Methode <b>POST</b> · Header <i>Authorization</i> = <i>Bearer </i>+ Variable <i>Text</i> · Anfragetext <b>JSON</b>: <i>text</i> = <i>Diktierter Text</i></li></ol>
+{_kopierfeld('url', f'{basis}/frage?format=json')}
 <ol start="4"><li><b>Wörterbuchwert abrufen</b> → <i>nachricht_an</i></li>
 <li><b>Wenn</b> Wörterbuchwert <b>hat beliebigen Wert</b>: <b>Kontakte finden</b> (Name enthält Wörterbuchwert, Limit 1) →
 <b>Wörterbuchwert abrufen</b> <i>nachricht_text</i> aus <i>Inhalte von URL</i> → <b>Nachricht senden</b> (die von <b>WhatsApp</b>) an <i>Kontakte</i> · <b>Ende Wenn</b></li>
-<li><b>Wörterbuchwert abrufen</b> <i>antwort</i> aus <i>Inhalte von URL</i> → <b>Text sprechen</b> (deine Premium-Stimme)</li>
+<li><b>Wörterbuchwert abrufen</b> <i>audio</i> aus <i>Inhalte von URL</i> → <b>Wenn</b> hat beliebigen Wert: <b>Inhalte von URL abrufen</b> (Wörterbuchwert) → <b>Ton abspielen</b> ·
+<b>Sonst</b>: Wörterbuchwert <i>antwort</i> → <b>Text sprechen</b> · <b>Ende Wenn</b></li>
 <li><b>Wörterbuchwert abrufen</b> <i>weiter</i> aus <i>Inhalte von URL</i> → <b>Wenn</b> ist <i>ja</i> → <b>Kurzbefehl ausführen</b> „{a}“ · <b>Ende Wenn</b></li></ol>
 <p class="leise">Einfacher: {escape(hauptnutzer or 'der Einrichter')} teilt den fertigen Kurzbefehl per Link – dann steht hier ein Knopf.</p>"""
     teile.append(f'<div class="karte"><h2><span class="nr">1</span>Siri-Kurzbefehl</h2>{schritt1}'
@@ -103,7 +104,7 @@ catch(e){{a.textContent='Fehler: '+e}}}}"""
 
 
 def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: list[str],
-               stimmen: list[dict] | None = None, token: str = "") -> str:
+               stimmen: list[dict] | None = None, token: str = "", stimme_verbrauch: dict | None = None) -> str:
     a = escape(assistent)
     teile = [f"<h1>{a} – Übersicht</h1><p class='leise'>Nur für dich. Schick jeder Person ihren eigenen Einrichtungs-Link.</p>"]
     for i, p in enumerate(personen):
@@ -116,6 +117,13 @@ def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: li
 {json.dumps(f"Hier richtest du {assistent} auf deinem iPhone ein:")},{json.dumps(link)})'>Link schicken</button></div>""")
     if hinweise:
         teile.append('<div class="karte"><h2>Noch offen</h2><ol>' + "".join(f"<li>{h}</li>" for h in hinweise) + "</ol></div>")
+    if stimme_verbrauch:
+        z, g = stimme_verbrauch["zeichen"], stimme_verbrauch["grenze"]
+        prozent = round(100 * z / g, 1) if g else 0
+        teile.append(f"""<div class="karte"><h2>Stimme diesen Monat</h2>
+<p><b>{z:,} von {g:,} Zeichen</b> ({prozent} %) des Gratis-Kontingents genutzt – etwa {z // 120:,} Antworten.</p>
+<p class="leise">Kurz vor der Grenze spricht {escape(assistent)} automatisch mit der Ersatzstimme weiter. Es kostet also nie etwas
+und hört nie auf zu sprechen. Am Monatsersten geht der Zähler wieder auf null.</p></div>""".replace(",", "."))
     namen = {"google": "Google Chirp 3 HD (gratis)", "openai": "OpenAI (wie ChatGPT)", "elevenlabs": "ElevenLabs",
              "edge": "Edge (kostenlos)"}
     for st in stimmen or []:
