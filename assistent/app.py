@@ -351,7 +351,7 @@ def create_app(
             raise HTTPException(500, "ASSISTENT_TOKEN ist nicht gesetzt.")
         auth = request.headers.get("authorization", "")
         geliefert = (
-            auth.removeprefix("Bearer ").strip()
+            re.sub(r"^\s*bearer\s*", "", auth, flags=re.I).strip()
             or request.headers.get("x-token", "")
             or request.query_params.get("key", "")
         )
@@ -359,6 +359,7 @@ def create_app(
         geliefert = geliefert.strip().replace(" ", "+")
         p = request.app.state.d.fuer_token(geliefert)
         if p is None:
+            request.state.geliefert = geliefert  # für eine hilfreiche Fehlermeldung an Siri
             raise HTTPException(401, "Falscher Schlüssel.")
         return p
 
@@ -961,8 +962,28 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
                     "Diese Seite gibt es nicht. Prüf die Adresse – z. B. …/einrichten?key=DEIN-SCHLÜSSEL (alles klein)."), 404)
         return await http_fehler(request, exc)
 
+    def _fuer_kurzbefehl(request: Request) -> bool:
+        return request.url.path.rstrip("/") == "/frage" and request.query_params.get("format") == "json"
+
+    @app.exception_handler(Exception)
+    async def unerwartet(request: Request, exc: Exception):
+        log.exception("Unerwarteter Fehler bei %s", request.url.path)
+        if _fuer_kurzbefehl(request):
+            return JSONResponse({"antwort": "Da ist bei mir gerade was schiefgelaufen. Probier's gleich nochmal."})
+        return PlainTextResponse("Interner Fehler.", 500)
+
     @app.exception_handler(HTTPException)
     async def http_fehler(request: Request, exc: HTTPException):
+        if _fuer_kurzbefehl(request):
+            # Der Kurzbefehl erwartet immer JSON – sonst meldet Siri nur „Keine Konvertierung von Text in Wörterbuch“.
+            if exc.status_code == 401:
+                g = getattr(request.state, "geliefert", "")
+                text = ("Der Schlüssel im Kurzbefehl stimmt nicht. " + (
+                    f"Angekommen ist einer mit {len(g)} Zeichen, der mit {' '.join(g[:4])} beginnt. " if g else
+                    "Es kam gar keiner an. ") + "Prüf im Kurzbefehl den Text-Block ganz oben und den Header Authorization.")
+            else:
+                text = str(exc.detail)
+            return JSONResponse({"antwort": text})
         if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
             return HTMLResponse(seiten.fehler(str(exc.detail)), exc.status_code)
         return JSONResponse({"detail": exc.detail}, exc.status_code) if request.url.path.startswith("/api") \

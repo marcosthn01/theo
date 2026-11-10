@@ -238,3 +238,13 @@ def test_selbsttest_und_schluessel_aufraeumen(tmp_path, monkeypatch):
         with TestClient(app) as c:
             r = c.get("/pruefen", params={"key": TOKEN})
             assert r.status_code == 200 and erwartet in r.text and "sk-ant-abc123" not in r.text
+
+
+def test_kurzbefehl_bekommt_fehler_als_json(tmp_path):
+    app, _ = _app(FakeClaude([antwort(text("Hi."))]), tmp_path, stimme="aus")
+    with TestClient(app) as c:
+        r = c.post("/frage", params={"format": "json"}, headers={"Authorization": "Bearer falsch"}, json={"text": "x"})
+        assert r.status_code == 200 and "stimmt nicht" in r.json()["antwort"] and "6 Zeichen" in r.json()["antwort"]
+        # „Bearer“ ohne Leerzeichen davor/dahinter klappt trotzdem
+        r = c.post("/frage", params={"format": "json"}, headers={"Authorization": "Bearer" + TOKEN}, json={"text": "Hallo"})
+        assert r.json()["antwort"] == "Hi."
