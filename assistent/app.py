@@ -515,8 +515,8 @@ def create_app(
             raise HTTPException(502, "Diese Stimme geht gerade nicht (Schlüssel oder Name prüfen).")
         return Response(mp3, media_type="audio/mpeg")
 
-    @app.get("/pruefen", response_class=PlainTextResponse)
-    async def pruefen(request: Request) -> str:
+    @app.get("/pruefen", response_class=HTMLResponse)
+    async def pruefen(request: Request) -> HTMLResponse:
         """Selbsttest: zeigt genau, woran die Verbindung zu Claude hängt (ohne den Schlüssel preiszugeben)."""
         p = person(request)
         if not p.nutzer.hauptnutzer:
@@ -568,7 +568,16 @@ def create_app(
             zeilen.append("  → Meist ein kaputter Schlüssel (falsch kopiert). Neu kopieren und bei Render ersetzen.")
         except Exception as e:  # noqa: BLE001
             zeilen.append(f"✗ {type(e).__name__}: {str(e)[:300]}")
-        return "\n".join(zeilen)
+        from html import escape as _esc
+        k = quote(p.nutzer.token, safe="")
+        return HTMLResponse(
+            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<body style="font-family:-apple-system,sans-serif;padding:16px">'
+            f'<pre style="white-space:pre-wrap;font-size:14px">{_esc(chr(10).join(zeilen))}</pre>'
+            f'<p><a href="/app?key={k}" style="display:block;text-align:center;background:#2f6b4f;color:#fff;'
+            'padding:16px;border-radius:12px;text-decoration:none;font-size:18px;font-weight:600">Theo-App öffnen</a></p>'
+            f'<p><a href="/einrichten?key={k}" style="display:block;text-align:center;padding:12px;color:#2f6b4f">'
+            'Einrichtungsseite</a></p></body>')
 
     @app.get("/audio/{aid}.mp3")
     async def audio(aid: str, request: Request) -> Response:

@@ -173,6 +173,7 @@ style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--rand);b
 <p class="leise" id="hinweis"></p></form></div>"""
     js = """document.getElementById('f').onsubmit=e=>{e.preventDefault();const k=document.getElementById('k').value.trim();
 if(!k){document.getElementById('hinweis').textContent='Bitte zuerst den Schlüssel einfügen.';return}
+if(k.startsWith('sk-ant')){document.getElementById('hinweis').textContent='Das ist der Claude-Schlüssel. Hier gehört dein Theo-Schlüssel hin: Render → theo → Environment → ASSISTENT_TOKEN.';return}
 location.href='/einrichten?key='+encodeURIComponent(k)};"""
     return _seite(assistent, inhalt, js)
 
