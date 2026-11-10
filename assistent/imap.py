@@ -193,6 +193,21 @@ class ImapPostfach:
         mail.set_content(text)
         await asyncio.to_thread(self._senden_sync, mail)
 
+    def _bekannt_sync(self, adresse: str) -> bool:
+        conn = self._verbinden()
+        try:
+            typ, data = conn.uid("SEARCH", "FROM", _imap_string(adresse))
+            return typ == "OK" and bool(data and data[0].split())
+        finally:
+            try:
+                conn.logout()
+            except Exception:
+                pass
+
+    async def ist_bekannt(self, adresse: str) -> bool:
+        """Hat dir die Adresse schon mal geschrieben?"""
+        return await asyncio.to_thread(self._bekannt_sync, adresse)
+
     async def antwort_ziel(self, mail_id: str) -> tuple[str, str]:
         orig = await self.lesen(mail_id)
         betreff = orig["betreff"]

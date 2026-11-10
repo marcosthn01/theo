@@ -91,6 +91,8 @@ class Settings:
     gespraechsmodus: bool = field(default_factory=lambda: _flag("ASSISTENT_GESPRAECHSMODUS", True))
     # Lernen: nach jeder Runde im Hintergrund merken, was Theo über dich gelernt hat
     lernen: bool = field(default_factory=lambda: _flag("ASSISTENT_LERNEN", True))
+    # Mails an bekannte Kontakte ohne Rückfrage abschicken
+    mail_direkt: bool = field(default_factory=lambda: _flag("ASSISTENT_MAIL_DIREKT", True))
     lern_modell: str = field(default_factory=lambda: _env("ASSISTENT_LERN_MODELL", "claude-haiku-5-5"))
     puls_url: str = field(default_factory=lambda: _env("PULS_URL"))
     puls_passwort: str = field(default_factory=lambda: _env("PULS_PASSWORT"))

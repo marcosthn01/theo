@@ -243,6 +243,7 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             planer=planer,
             verbrauch=verbrauch,
             person=n.id,
+            mail_direkt=s.mail_direkt,
             websuche=s.websuche,
             stadt=s.stadt,
             zeitzone=s.zeitzone,

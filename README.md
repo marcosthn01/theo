@@ -12,7 +12,7 @@ Person getrennt, die Einkaufslisten teilt ihr euch.
 |---|---|
 | Fragen aller Art | „Wie lange kocht man ein Ei weich?“, „Was heißt Kündigungsfrist auf Englisch?“, „Rechne 17 % von 2.340“ |
 | Kalender | „Was steht morgen an?“, „Trag Freitag 19 Uhr Essen mit Lisa ein“, „Verschieb den Zahnarzt auf Montag“, „Lösch den Termin“ (fragt vorher nach) |
-| Mails (Gmail + Yahoo) | „Hab ich was von der Hausverwaltung?“, „Lies die letzte Mail von Thomas vor“, „Antworte ihm, dass Dienstag passt“ (fragt vorher nach), „Archivier die“ |
+| Mails (Gmail + Yahoo) | „Hab ich was von der Hausverwaltung?“, „Lies die letzte Mail von Thomas vor“, „Antworte ihm, dass Dienstag passt“ (geht an bekannte Kontakte sofort raus, bei neuen Adressen fragt er kurz nach), „Archivier die“ |
 | Kontakte | „Schreib Lisa eine Mail …“: Er findet die Adresse selbst. |
 | Einkaufslisten pro Laden | „Klarspüler fehlt, schreib's auf die DM-Liste“, „Tomaten und Zucchini auf die Rewe-Liste“, „Wir brauchen Backpapier“ (er wählt die passende Liste selbst), „Was brauch ich bei DM?“, „Tomaten hab ich“ |
 | Bestellen | „Bestell mir bei Rewe Zucchini“: Er setzt sie auf die Liste und schickt dir die Liste mit einem Shop-Link pro Artikel aufs Handy (siehe unten) |

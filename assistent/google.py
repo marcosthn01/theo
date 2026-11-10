@@ -458,6 +458,12 @@ class GmailPostfach:
         body["raw"] = base64.urlsafe_b64encode(mail.as_bytes()).decode()
         await self.g.anfrage("POST", f"{GMAIL_URL}/messages/send", json=body)
 
+    async def ist_bekannt(self, adresse: str) -> bool:
+        """Hast du mit der Adresse schon mal Mails ausgetauscht?"""
+        data = await self.g.anfrage("GET", f"{GMAIL_URL}/messages",
+                                    params={"q": f"to:{adresse} OR from:{adresse}", "maxResults": "1"})
+        return bool(data.get("messages"))
+
     async def antwort_ziel(self, mail_id: str) -> tuple[str, str]:
         orig = await self.lesen(mail_id)
         betreff = orig["betreff"]

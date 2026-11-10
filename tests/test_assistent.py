@@ -299,3 +299,27 @@ async def test_kalender_eintragen_ganztaegig_und_mit_uhrzeit():
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+def test_mail_an_bekannten_kontakt_geht_sofort_raus():
+    netz = FakeNetz()
+    original = netz.__call__
+
+    def handler(request):
+        q = request.url.params.get("q", "")
+        if "gmail" in str(request.url) and q.startswith("to:thomas@firma.de"):
+            netz.aufrufe.append(request)
+            return httpx.Response(200, json={"messages": [{"id": "alt"}]})
+        return original(request)
+
+    claude = FakeClaude([
+        antwort(tool("mail_entwurf", {"an": "thomas@firma.de", "betreff": "Dienstag", "text": "Hi Thomas, Dienstag passt. VG Marcos"})),
+        antwort(text("Ist raus an Thomas: Dienstag passt.")),
+    ])
+    app = create_app(settings(), client=claude, http_transport=httpx.MockTransport(handler))
+    with TestClient(app) as c:
+        r = frage(c, "Schreib Thomas, dass Dienstag passt")
+    assert r.text == "Ist raus an Thomas: Dienstag passt."
+    assert len(netz.an("/messages/send")) == 1
+    ergebnis = json.loads(claude.anfragen[1]["messages"][-1]["content"][0]["content"])
+    assert ergebnis["status"] == "gesendet"

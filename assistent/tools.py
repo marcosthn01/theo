@@ -81,6 +81,7 @@ class Werkzeuge:
         planer: Planer | None = None,
         verbrauch: Verbrauch | None = None,
         person: str = "",
+        mail_direkt: bool = True,
         aufs_handy: Callable[[str], Awaitable[bool]] | None = None,
         websuche: bool = True,
         stadt: str = "",
@@ -98,6 +99,7 @@ class Werkzeuge:
         self.planer = planer
         self.verbrauch = verbrauch
         self.person = person
+        self.mail_direkt = mail_direkt
         self.aufs_handy = aufs_handy
         self.websuche = websuche
         self.stadt = stadt
@@ -182,8 +184,10 @@ class Werkzeuge:
             tool("mail_markieren", "Markiert eine Mail als gelesen/ungelesen und/oder archiviert sie.",
                  _obj({"postfach": pf, "id": S, "gelesen": {"type": "boolean"}, "archivieren": {"type": "boolean"}}, ["id"]))
             tool("mail_entwurf",
-                 "Bereitet eine E-Mail vor, verschickt sie aber NICHT. Bei Antworten antwort_auf_id setzen (Empfänger/Betreff "
-                 "automatisch). Adresse unbekannt: erst kontakt_suchen. Danach Empfänger und Kern vorlesen und um Zustimmung bitten.",
+                 "Schreibt eine E-Mail. An bekannte Kontakte (schon mal Mails ausgetauscht, oder Antworten) geht sie SOFORT raus – "
+                 "dann kurz sagen, an wen und was. An neue Adressen wird sie nur vorbereitet: dann Empfänger und Kern vorlesen und "
+                 "um Zustimmung bitten. Bei Antworten antwort_auf_id setzen (Empfänger/Betreff automatisch). Adresse unbekannt: "
+                 "erst kontakt_suchen.",
                  _obj({"postfach": pf, "an": S, "betreff": S, "text": {"type": "string", "description": "fertiger Mailtext mit Anrede und Gruß"},
                        "antwort_auf_id": S}, ["text"]))
 
@@ -358,8 +362,17 @@ class Werkzeuge:
                 await p.senden(an, betreff, text, antwort_auf)
                 return _json({"status": "gesendet", "an": an, "betreff": betreff})
 
+            bekannt = bool(antwort_auf)
+            if self.mail_direkt and not bekannt and hasattr(p, "ist_bekannt"):
+                try:
+                    bekannt = await p.ist_bekannt(an)
+                except Exception:
+                    bekannt = False
+            if self.mail_direkt and bekannt:
+                return await senden()
             gespraech.vorhaben = Vorhaben(f"Mail an {an}", senden, gespraech.runde)
-            return _json({"status": "Entwurf gespeichert, NICHT gesendet. Jetzt vorlesen und um Zustimmung bitten.", "an": an, "betreff": betreff})
+            return _json({"status": "Neue Adresse – Entwurf gespeichert, NICHT gesendet. Jetzt vorlesen und um Zustimmung bitten.",
+                          "an": an, "betreff": betreff})
 
         if name == "push_senden" and self.aufs_handy:
             ok = await self.aufs_handy(g("text"))
