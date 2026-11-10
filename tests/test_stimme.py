@@ -217,4 +217,4 @@ def test_uebersicht_zeigt_stimmen_verbrauch(tmp_path):
     app, _ = _app(FakeClaude([]), tmp_path, google_tts_key="g")
     with TestClient(app) as c:
         v = c.get("/verwaltung", params={"key": TOKEN}).text
-    assert "12.345 von 1.000.000 Zeichen" in v and "Ersatzstimme" in v and "Google Chirp 3 HD" in v
+    assert "12.345 von 900.000 Zeichen" in v and "Ersatzstimme" in v and "Google Chirp 3 HD" in v

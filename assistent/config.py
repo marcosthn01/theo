@@ -83,7 +83,7 @@ class Settings:
     google_tts_key: str = field(default_factory=lambda: _env("GOOGLE_TTS_KEY"))
     google_stimme: str = field(default_factory=lambda: _env("GOOGLE_STIMME"))
     # Monatliche Grenze für die Google-Stimme (Gratis-Kontingent); darüber spricht die Ersatzstimme
-    google_stimme_grenze: int = field(default_factory=lambda: int(_env("GOOGLE_STIMME_GRENZE", "1000000")))
+    google_stimme_grenze: int = field(default_factory=lambda: int(_env("GOOGLE_STIMME_GRENZE", "900000")))
     openai_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY"))
     elevenlabs_key: str = field(default_factory=lambda: _env("ELEVENLABS_API_KEY"))
     openai_stimme: str = field(default_factory=lambda: _env("OPENAI_STIMME"))
