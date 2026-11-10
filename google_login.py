@@ -25,6 +25,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/tasks",  # To-dos, Listen, Gedächtnis
     "https://www.googleapis.com/auth/contacts.readonly",  # Kontakte finden
     "https://www.googleapis.com/auth/contacts.other.readonly",  # Adressen von Leuten, mit denen du gemailt hast
+    "https://www.googleapis.com/auth/drive.appdata",  # Theos unsichtbarer Speicher (Planer, Verbrauch)
 ]
 
 

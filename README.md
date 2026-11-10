@@ -30,6 +30,40 @@ Person getrennt, die Einkaufslisten teilt ihr euch.
 
 Außerdem merkt er sich das laufende Gespräch: „Und am Freitag?“ funktioniert.
 
+### Theo lernt dich kennen
+
+Theo ist wie ein Mitarbeiter, der dich mit jeder Woche besser kennt:
+
+- **Korrekturen sitzen beim nächsten Mal.** „Nee, Nachrichten an Jenny immer mit Herz“ macht er sofort
+  richtig und speichert es als Regel.
+- **Er lernt nebenbei.** Nach jeder Runde schaut Theo im Hintergrund, ob er etwas Dauerhaftes über
+  dich gelernt hat: Vorlieben, Menschen, Fakten, Gewohnheiten. Du wartest darauf nicht, und es kostet
+  Bruchteile eines Cents.
+- **Alles sichtbar.** In der Theo-App unter „Theo weiß“ siehst du alles, was er über dich weiß, und
+  kannst jeden Eintrag mit ✕ löschen.
+
+### Theo denkt mit
+
+- **„Shit, Klopapier ist leer“:** Er setzt es auf die DM-Liste und plant den Nachkauf. Beim ersten Mal
+  schätzt er, wie lange es hält. Danach **lernt er euren echten Verbrauch** aus den Abständen.
+  Kurz bevor es wieder leer ist, setzt er es selbst auf die Liste und schickt dir einen Push.
+- **Erinnerungen** gehen auch in Wochen oder Monaten („Erinner mich in 3 Wochen ans Reifenwechseln“).
+- **Leicht Rückgängiges** wie Listen, Aufgaben, Erinnerungen und Planungen erledigt er ungefragt mit.
+  Mails, Nachrichten und Löschen nur auf Auftrag.
+
+Planer und Verbrauch liegen in einem unsichtbaren App-Ordner deines Google Drive. Sie überstehen
+jeden Neustart des Servers, und erledigt werden sie vom Wachhalte-Ping alle 10 Minuten.
+
+### Die Theo-App
+
+`/app` auf dem Home-Bildschirm hat vier Bereiche:
+- **Heute:** Wetter, Recovery, Termine, Aufgaben, Einkauf und was als Nächstes ansteht.
+- **Listen:** zum Abhaken im Laden.
+- **Theo weiß**
+- **Geplant**
+
+Oben ist ein Feld, um Theo etwas zu schreiben. Die Antwort kommt mit Stimme.
+
 ### Einkaufslisten und Bestellen
 
 Die Listen heißen „Einkauf DM“, „Einkauf Rewe“ usw.
@@ -98,6 +132,14 @@ Siri.
 
 **Probehören:** Auf deiner Übersichtsseite (`/verwaltung`) kannst du alle Stimmen antippen und
 anhören. Die passende Zeile, z. B. `OPENAI_STIMME=cedar`, trägst du dann bei Render ein.
+
+## Ohne „Hey Siri“
+
+- **Aktionstaste** (iPhone 15 Pro und neuer): Einstellungen → Aktionstaste → Kurzbefehl → *Theo*.
+  Drücken, sprechen, fertig.
+- **Auf die Rückseite tippen:** Einstellungen → Bedienungshilfen → Tippen → Auf Rückseite tippen →
+  Doppeltippen → *Theo*.
+- **Sperrbildschirm:** Widget „Kurzbefehle“ mit Theo hinzufügen.
 
 ## So schnell wie möglich
 
@@ -240,8 +282,9 @@ Gut zu wissen:
 Einmalig für den Server:
 
 1. Auf **console.cloud.google.com** ein neues Projekt „Theo“ anlegen.
-2. Unter *APIs & Dienste → Bibliothek* diese vier APIs aktivieren: **Gmail API**,
-   **Google Calendar API**, **Google Tasks API** und **People API**.
+2. Unter *APIs & Dienste → Bibliothek* diese fünf APIs aktivieren: **Gmail API**,
+   **Google Calendar API**, **Google Tasks API**, **People API** und **Google Drive API**.
+   Drive nutzt Theo nur für seinen unsichtbaren App-Ordner, er sieht deine Dateien nicht.
 3. Unter *Google Auth Platform* bzw. *OAuth-Zustimmungsbildschirm*:
    - Typ *Extern*, Name „Theo“.
    - **Status „In Produktion“** setzen. Bei „Test“ läuft die Anmeldung nach 7 Tagen ab.
@@ -369,7 +412,8 @@ ANTHROPIC_API_KEY=... ASSISTENT_TOKEN=test python -m assistent   # lokal auf Por
 | `GET/POST /auftrag?key=…&text=…` | Auftrag im Hintergrund ausführen, Ergebnis per Push (`text=briefing`, `text=abend` oder beliebig) |
 | `GET /einrichten?key=…` | persönliche Einrichtungsseite |
 | `GET /verwaltung?key=…` | Übersicht mit allen Einrichtungs-Links (nur Hauptnutzer) |
-| `GET /listen?key=…`, `/api/listen` | gemeinsame Einkaufslisten |
+| `GET /app?key=…` | Theo-App (Heute, Listen, Theo weiß, Geplant) |
+| `/api/heute`, `/api/listen`, `/api/gedaechtnis`, `/api/geplant` | Daten der App |
 | `GET /google/verbinden?key=…` | Google-Konto verbinden |
 | `GET /` | Lebenszeichen (für den Wachhalte-Ping) |
 
@@ -381,6 +425,9 @@ Aufbau:
 - `unterwegs.py`: Wetter, Orte, ÖPNV, Fahrzeit,
 - `einkauf.py`: Einkaufslisten und Bestell-Links,
 - `puls.py`: Anbindung an die Puls-App,
-- `seiten.py`: Einrichtungs-, Übersichts- und Listen-Seite,
+- `seiten.py`: Einrichtungs- und Übersichtsseite, Theo-App,
+- `lernen.py`: lernt nach jeder Runde dazu,
+- `planer.py`: Erinnerungen, Nachkäufe, Verbrauch,
+- `ablage.py`: unsichtbarer Speicher in Google Drive,
 - `gedaechtnis.py`: was Theo sich merkt,
 - `kanaele.py`: WhatsApp und Push.

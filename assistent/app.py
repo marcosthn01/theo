@@ -19,7 +19,9 @@ import secrets
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import anthropic
 import httpx
@@ -27,12 +29,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from . import seiten
+from .ablage import DateiAblage, DriveAblage, Speicherstand
 from .agent import Assistent
 from .config import Nutzer, Settings, nur_ziffern
 from .einkauf import DateiListen, Einkauf, GoogleListen
 from .gedaechtnis import DateiGedaechtnis, GoogleGedaechtnis
 from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
+from .lernen import Lerner, art_von
+from .planer import Planer, Verbrauch
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
 from .stimme import AUSWAHL, Stimme
@@ -48,6 +53,7 @@ GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/tasks",
     "https://www.googleapis.com/auth/contacts.readonly",
     "https://www.googleapis.com/auth/contacts.other.readonly",
+    "https://www.googleapis.com/auth/drive.appdata",  # Theos unsichtbarer Speicher (Planer, Verbrauch)
 ]
 
 VORLAGEN = {
@@ -77,7 +83,9 @@ class Dienste:
     personen: dict[str, Person]
     whatsapp: WhatsApp | None
     einkauf: Einkauf
+    planer: Planer | None = None
     stimme: Stimme | None = None
+    _plan_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hintergrund: set = field(default_factory=set)
     gesehen: deque = field(default_factory=lambda: deque(maxlen=500))
 
@@ -98,9 +106,30 @@ class Dienste:
         z = nur_ziffern(nummer)
         return next((p for p in self.personen.values() if z and nur_ziffern(p.nutzer.whatsapp_nummer) == z), None)
 
+    async def plaene_ausfuehren(self) -> int:
+        """Fällige Erinnerungen und Nachkäufe erledigen (läuft bei jedem Wachhalte-Ping)."""
+        if not self.planer:
+            return 0
+        async with self._plan_lock:
+            faellig = await self.planer.faellige_entnehmen()
+            for p in faellig:
+                person = self.personen.get(p.get("person", "")) or self.haupt
+                try:
+                    if p["typ"] == "nachkauf":
+                        r = await self.einkauf.hinzufuegen(p.get("liste", ""), [p.get("artikel", p["text"])])
+                        if r["hinzugefuegt"]:
+                            laden = r["liste"].removeprefix("Einkauf").strip() or "Einkaufs"
+                            await self.nachschicken(person, f"🛒 {p.get('artikel')} dürfte bald leer sein – "
+                                                            f"steht jetzt auf der {laden}-Liste.")
+                    else:
+                        await self.nachschicken(person, f"⏰ {p['text']}")
+                except Exception:
+                    log.exception("Geplanter Eintrag fehlgeschlagen")
+            return len(faellig)
+
     async def vorwaermen(self) -> None:
         """Hält Listen, Gedächtnis und Google-Anmeldung warm, damit die erste Frage sofort geht."""
-        aufgaben = [self.einkauf.vorwaermen()]
+        aufgaben = [self.einkauf.vorwaermen(), self.plaene_ausfuehren()]
         for p in self.personen.values():
             w = p.assistent.werkzeuge
             if w.gedaechtnis:
@@ -135,6 +164,10 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
     if s.google_app and alle[0].google_refresh_token:
         haupt_aufgaben = Aufgaben(GoogleClient(s.google_client_id, s.google_client_secret, alle[0].google_refresh_token, http))
     einkauf = Einkauf(GoogleListen(haupt_aufgaben) if haupt_aufgaben else DateiListen(s.daten_ordner))
+    # Haushalts-Speicher für Planer und Verbrauch: im versteckten Drive-Ordner des Hauptnutzers, sonst Datei.
+    ablage = DriveAblage(haupt_aufgaben.g) if haupt_aufgaben else DateiAblage(s.daten_ordner)
+    planer = Planer(Speicherstand(ablage, "planer"), s.zeitzone)
+    verbrauch = Verbrauch(Speicherstand(ablage, "verbrauch"))
 
     personen: dict[str, Person] = {}
     for n in alle:
@@ -169,6 +202,9 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             einkauf=einkauf,
             aufs_handy=aufs_handy if (ntfy or (whatsapp and n.whatsapp_nummer)) else None,
             puls=Puls(http, n.puls_url, n.puls_passwort) if n.puls_url and n.puls_passwort else None,
+            planer=planer,
+            verbrauch=verbrauch,
+            person=n.id,
             websuche=s.websuche,
             stadt=s.stadt,
             zeitzone=s.zeitzone,
@@ -177,11 +213,12 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
         assistent = Assistent(
             client, werkzeuge, model=s.model, name=s.name, effort=s.effort, schnell=s.schnell,
             zeitzone=s.zeitzone, nutzername=n.name, mitbewohner=andere, gespraech_minuten=s.gespraech_minuten,
+            lerner=Lerner(client, s.lern_modell, gedaechtnis, n.name) if s.lernen else None,
         )
         personen[n.id] = Person(n, assistent, ntfy, google_ok)
     stimme = Stimme(http, s.stimme, openai_key=s.openai_key, elevenlabs_key=s.elevenlabs_key,
                     stimmen={"openai": s.openai_stimme, "elevenlabs": s.elevenlabs_stimme, "edge": s.edge_stimme})
-    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, stimme=stimme)
+    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme)
 
 
 def _basis(s: Settings, request: Request) -> str:
@@ -410,10 +447,92 @@ def create_app(
         return seiten.verwaltung(assistent=s.name, basis=_basis(s, request), personen=liste, hinweise=hinweise,
                                  stimmen=stimmen, token=p.nutzer.token)
 
+    @app.get("/app", response_class=HTMLResponse)
+    async def app_seite(request: Request) -> str:
+        p = person(request)
+        return seiten.app(assistent=s.name, basis=_basis(s, request), token=p.nutzer.token, person=p.nutzer.name)
+
     @app.get("/listen", response_class=HTMLResponse)
     async def listen_seite(request: Request) -> str:
         p = person(request)
-        return seiten.listen(assistent=s.name, basis=_basis(s, request), token=p.nutzer.token)
+        return seiten.listen(assistent=s.name, basis=_basis(s, request), token=p.nutzer.token, person=p.nutzer.name)
+
+    @app.get("/api/heute")
+    async def api_heute(request: Request) -> dict:
+        """Dein Tag auf einen Blick – ohne KI, nur aus Kalender, Wetter, Puls, Aufgaben, Listen, Planer."""
+        p = person(request)
+        d: Dienste = request.app.state.d
+        w = p.assistent.werkzeuge
+        tz = ZoneInfo(s.zeitzone)
+        heute = datetime.now(tz).date().isoformat()
+
+        async def sicher(coro):
+            try:
+                return await coro
+            except Exception as e:
+                log.info("Heute: %s", e)
+                return None
+
+        async def termine():
+            if not w.kalender:
+                return None
+            return [{"uhrzeit": (t["zeit"].split(" ")[2][:5] if "ganztägig" not in t["zeit"] else "ganzt."),
+                     "titel": t["titel"], "ort": t.get("ort", "")} for t in await w.kalender.termine(heute, heute)]
+
+        async def wetter():
+            if not w.unterwegs or not (s.stadt or p.nutzer.zuhause):
+                return None
+            x = await w.unterwegs.wetter("", 1)
+            temp, _, rest = x["jetzt"].partition(",")
+            return {"temperatur": temp.split(" ")[0], "text": (x["tage"][0].split(": ", 1)[-1].split(", Sonne")[0] if x["tage"] else rest.strip())}
+
+        async def aufgaben():
+            if not w.aufgaben:
+                return None
+            return [t for t in await w.aufgaben.offene() if t.get("faellig", heute) <= heute][:8]
+
+        async def geplant():
+            return [{"wann": datetime.fromisoformat(x["wann"]).strftime("%d.%m. %H:%M"), "text": x["text"]}
+                    for x in (await w.planer.offene(p.nutzer.id))[:5]] if w.planer else []
+
+        t, we, pu, au, li, ge = await asyncio.gather(
+            sicher(termine()), sicher(wetter()), sicher(w.puls.heute()) if w.puls else sicher(asyncio.sleep(0)),
+            sicher(aufgaben()), sicher(d.einkauf.uebersicht()), sicher(geplant()),
+        )
+        return {"termine": t, "wetter": we, "puls": pu, "aufgaben": au, "listen": li or {}, "geplant": ge or []}
+
+    @app.get("/api/gedaechtnis")
+    async def api_gedaechtnis(request: Request) -> dict:
+        p = person(request)
+        w = p.assistent.werkzeuge
+        eintraege = []
+        for e in (await w.gedaechtnis.alle() if w.gedaechtnis else []):
+            art, text = art_von(e["text"])
+            eintraege.append({"id": e["id"], "art": art, "text": text})
+        verbrauch = await w.verbrauch.uebersicht() if w.verbrauch else []
+        return {"eintraege": eintraege, "verbrauch": verbrauch}
+
+    @app.delete("/api/gedaechtnis/{eid}")
+    async def api_gedaechtnis_weg(eid: str, request: Request) -> dict:
+        p = person(request)
+        await p.assistent.werkzeuge.gedaechtnis.vergessen(eid)
+        return {"ok": True}
+
+    @app.get("/api/geplant")
+    async def api_geplant(request: Request) -> list:
+        p = person(request)
+        planer = request.app.state.d.planer
+        return await planer.offene(p.nutzer.id) if planer else []
+
+    @app.delete("/api/geplant/{pid}")
+    async def api_geplant_weg(pid: str, request: Request) -> dict:
+        p = person(request)
+        planer = request.app.state.d.planer
+        eigene = {x["id"] for x in await planer.offene(p.nutzer.id)} if planer else set()
+        if pid not in eigene:
+            raise HTTPException(404, "Gibt es nicht.")
+        await planer.loeschen(pid)
+        return {"ok": True}
 
     @app.get("/api/listen")
     async def api_listen(request: Request) -> dict:

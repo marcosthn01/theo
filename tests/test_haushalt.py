@@ -62,7 +62,7 @@ def test_jenny_bekommt_eigenen_schluessel_eigenes_gespraech_und_gemeinsame_liste
 def test_listen_seite_und_api(tmp_path):
     app, _ = _app(FakeClaude([]), tmp_path)
     with TestClient(app) as c:
-        assert "Einkaufslisten" in c.get("/listen", params={"key": TOKEN}).text
+        assert "Neue Liste" in c.get("/listen", params={"key": TOKEN}).text
         c.post("/api/listen", params={"key": TOKEN}, json={"laden": "Rewe", "artikel": ["Zucchini", "Feta"]})
         listen = c.get("/api/listen", params={"key": TOKEN}).json()
         zucchini = listen["Einkauf Rewe"][0]

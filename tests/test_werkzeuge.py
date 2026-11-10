@@ -135,7 +135,7 @@ async def test_gedaechtnis_wird_gemerkt_und_beim_naechsten_gespraech_mitgegeben(
     await a.frage("Wo steht mein Auto?")
     erste_nachricht = claude.anfragen[2]["messages"][0]["content"]
     assert "Auto steht im Parkhaus Ebene 3" in erste_nachricht and erste_nachricht.rstrip().endswith("Wo steht mein Auto?")
-    assert json.loads((tmp_path / "gedaechtnis.json").read_text())[0]["text"] == "Auto steht im Parkhaus Ebene 3"
+    assert json.loads((tmp_path / "gedaechtnis.json").read_text())[0]["text"] == "Fakt: Auto steht im Parkhaus Ebene 3"
 
 
 def test_erinnerung_per_push_mit_zeitpunkt():

@@ -79,9 +79,10 @@ WhatsApp-Schreiben baut {escape(hauptnutzer or 'der Einrichter')} einmal und tei
                  f'<a class="knopf" href="{basis}/google/verbinden?key={token}">Mit Google verbinden</a>')
         teile.append(f'<div class="karte"><h2><span class="nr">3</span>Google (optional)</h2>{g}</div>')
 
-    teile.append(f"""<div class="karte"><h2><span class="nr">{4 if google_moeglich else 3}</span>Einkaufslisten</h2>
-<p>Die gemeinsamen Listen zum Abhaken im Laden. Öffnen, dann Teilen → <b>„Zum Home-Bildschirm“</b>.</p>
-<a class="knopf" href="{basis}/listen?key={token}">Einkaufslisten öffnen</a></div>""")
+    teile.append(f"""<div class="karte"><h2><span class="nr">{4 if google_moeglich else 3}</span>{a}-App</h2>
+<p>Dein Tag auf einen Blick, die gemeinsamen Einkaufslisten zum Abhaken, was {a} über dich gelernt hat und was er
+für dich geplant hat – plus ein Feld, um {a} zu schreiben. Öffnen, dann Teilen → <b>„Zum Home-Bildschirm“</b>.</p>
+<a class="knopf" href="{basis}/app?key={token}">{a}-App öffnen</a></div>""")
 
     if whatsapp_nummer_theo:
         if whatsapp_eingerichtet:
@@ -149,26 +150,117 @@ def fehler(text: str) -> str:
     return _seite("Fehler", f"<h1>Hoppla</h1><div class='karte'><p>{escape(text)}</p></div>")
 
 
-def listen(*, assistent: str, basis: str, token: str) -> str:
-    inhalt = f"""<h1>Einkaufslisten</h1><p class="leise">Gemeinsam mit allen, die {escape(assistent)} nutzen. Antippen = gekauft.</p>
-<div id="listen"><p class="leise">Lädt …</p></div>
+APP_STIL = """
+.app{padding:0 0 110px}
+.app-kopf{display:flex;align-items:baseline;justify-content:space-between;margin:6px 0 10px}
+.app-kopf h1{margin:0;font-size:28px;letter-spacing:-.01em}.datum{color:var(--leise);font-size:14px}
+.frage{display:flex;gap:8px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:8px 0;z-index:5}
+.frage input{flex:1;min-width:0}.blase{background:var(--karte);border:1px solid var(--rand);border-radius:14px;padding:12px 14px;margin:6px 0 4px}
+.blase .wer{font-size:12px;color:var(--leise);text-transform:uppercase;letter-spacing:.06em}
+.reiter{position:fixed;left:0;right:0;bottom:0;background:var(--karte);border-top:1px solid var(--rand);display:flex;
+justify-content:space-around;padding:8px max(8px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));z-index:6}
+.reiter button{background:none;border:0;color:var(--leise);font:600 12px -apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 10px;cursor:pointer}
+.reiter button .sym{font-size:20px;line-height:1}.reiter button[aria-selected=true]{color:var(--akzent)}
+.ansicht[hidden]{display:none}.kacheln{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kachel{background:var(--karte);border:1px solid var(--rand);border-radius:14px;padding:12px}
+.kachel .gross{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}.kachel .klein{font-size:13px;color:var(--leise)}
+.eintrag{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--rand)}.eintrag:last-child{border-bottom:0}
+.eintrag .zeit{min-width:3.4em;font-variant-numeric:tabular-nums;color:var(--leise);font-size:14px}.eintrag .text{flex:1;min-width:0}
+.weg{background:none;border:0;color:var(--leise);font-size:18px;cursor:pointer;padding:0 4px}
+.art{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--akzent);font-weight:700}
+"""
+
+
+def app(*, assistent: str, basis: str, token: str, person: str, start: str = "heute") -> str:
+    a = escape(assistent)
+    inhalt = f"""<div class="app">
+<div class="app-kopf"><h1>{a}</h1><span class="datum" id="datum"></span></div>
+<form class="frage" id="frageform"><input type="text" id="fragefeld" placeholder="Sag {a}, was zu tun ist …" autocomplete="off" enterkeyhint="send">
+<button class="knopf" style="margin:0" type="submit">↑</button></form><div id="gespraech"></div>
+
+<section class="ansicht" id="v-heute"><div id="heute"><p class="leise">Lädt …</p></div></section>
+
+<section class="ansicht" id="v-listen" hidden><div id="listen"></div>
 <div class="karte"><h2>Neue Liste</h2><div class="neu"><input type="text" id="neuladen" placeholder="Laden, z. B. Ikea">
-<button class="knopf" onclick="neueListe()">Anlegen</button></div></div>"""
-    js = f"""const B={json.dumps(basis)},K={json.dumps(token)};
-async function api(pfad,daten){{const r=await fetch(B+pfad+'?key='+encodeURIComponent(K),daten?{{method:'POST',
-headers:{{'Content-Type':'application/json'}},body:JSON.stringify(daten)}}:{{}});if(!r.ok)throw new Error(await r.text());return r.json()}}
-function el(tag,attrs,text){{const e=document.createElement(tag);Object.assign(e,attrs||{{}});if(text!=null)e.textContent=text;return e}}
-async function laden(){{const box=document.getElementById('listen');let d;try{{d=await api('/api/listen')}}catch(e){{box.textContent='Fehler: '+e.message;return}}
-box.innerHTML='';const namen=Object.keys(d);if(!namen.length)box.append(el('p',{{className:'leise'}},'Noch keine Listen. Sag z. B. „Hey Siri, {escape(assistent)}“ → „Tomaten auf die Rewe-Liste“.'));
-for(const n of namen){{const k=el('div',{{className:'karte'}});k.append(el('h2',null,n.replace(/^Einkauf ?/,'')||'Allgemein'));
-if(!d[n].length)k.append(el('p',{{className:'leise'}},'Alles erledigt ✓'));
-for(const e of d[n]){{const z=el('div',{{className:'zeile'}});const c=el('input',{{type:'checkbox',id:'c'+e.id}});
-c.onchange=async()=>{{z.style.opacity=.4;try{{await api('/api/listen/abhaken',{{liste:n,id:e.id}});z.remove()}}catch(x){{z.style.opacity=1;c.checked=false;alert(x.message)}}}};
-z.append(c,el('label',{{htmlFor:'c'+e.id}},e.titel));k.append(z)}}
-const f=el('div',{{className:'neu'}});const i=el('input',{{type:'text',placeholder:'Artikel hinzufügen'}});
-const b=el('button',{{className:'knopf'}},'+');b.onclick=async()=>{{if(!i.value.trim())return;await api('/api/listen',{{laden:n,artikel:[i.value]}});laden()}};
+<input type="text" id="neuartikel" placeholder="Erster Artikel"><button class="knopf" id="neuliste" type="button">+</button></div></div></section>
+
+<section class="ansicht" id="v-weiss" hidden><p class="leise">Das hat {a} über {escape(person or 'dich')} gelernt. Stimmt was nicht? Antippen ✕ – oder sag's {a} einfach.</p>
+<div id="weiss"></div><div id="verbrauch"></div></section>
+
+<section class="ansicht" id="v-geplant" hidden><p class="leise">Erinnerungen und Nachkäufe, die {a} für dich im Blick hat.</p><div id="geplant"></div></section>
+</div>
+<nav class="reiter" role="tablist">
+<button role="tab" data-ziel="heute"><span class="sym">☀︎</span>Heute</button>
+<button role="tab" data-ziel="listen"><span class="sym">☰</span>Listen</button>
+<button role="tab" data-ziel="weiss"><span class="sym">✦</span>{a} weiß</button>
+<button role="tab" data-ziel="geplant"><span class="sym">◷</span>Geplant</button></nav>"""
+    js = f"""const B={json.dumps(basis)},K={json.dumps(token)},START={json.dumps(start)};
+async function api(pfad,opt){{const r=await fetch(B+pfad+(pfad.includes('?')?'&':'?')+'key='+encodeURIComponent(K),opt||{{}});
+if(!r.ok)throw new Error((await r.text())||r.status);return r.headers.get('content-type','').includes('json')?r.json():r.text()}}
+const post=(pfad,d)=>api(pfad,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(d)}});
+function el(tag,cls,text){{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}}
+function karte(titel){{const k=el('div','karte');if(titel)k.append(el('h2',null,titel));return k}}
+function zeigen(ziel){{document.querySelectorAll('.ansicht').forEach(v=>v.hidden=v.id!=='v-'+ziel);
+document.querySelectorAll('.reiter button').forEach(b=>b.setAttribute('aria-selected',b.dataset.ziel===ziel));
+try{{localStorage.setItem('theo-reiter',ziel)}}catch(e){{}}({{heute:heute,listen:listen,weiss:weiss,geplant:geplant}})[ziel]()}}
+document.querySelectorAll('.reiter button').forEach(b=>b.onclick=()=>zeigen(b.dataset.ziel));
+document.getElementById('datum').textContent=new Date().toLocaleDateString('de-DE',{{weekday:'long',day:'numeric',month:'long'}});
+
+let spieler;document.getElementById('frageform').onsubmit=async ev=>{{ev.preventDefault();const f=document.getElementById('fragefeld');
+const t=f.value.trim();if(!t)return;f.value='';const g=document.getElementById('gespraech');
+const b=el('div','blase');b.append(el('div','wer','Du'),el('div',null,t));g.append(b);
+const a=el('div','blase');a.append(el('div','wer',{json.dumps(assistent)}),el('div',null,'…'));g.append(a);
+try{{const r=await post('/frage?format=json',{{text:t,kanal:'Theo-App'}});a.lastChild.textContent=r.antwort;
+if(r.audio){{if(spieler)spieler.pause();spieler=new Audio(r.audio);spieler.play().catch(()=>{{}})}}
+if(r.nachricht_an)a.append(el('div','leise','Nachrichten an '+r.nachricht_an+' gehen nur über den Siri-Kurzbefehl raus.'));
+const aktiv=document.querySelector('.reiter [aria-selected=true]');if(aktiv)zeigen(aktiv.dataset.ziel)}}
+catch(e){{a.lastChild.textContent='Fehler: '+e.message}}}};
+
+async function heute(){{const box=document.getElementById('heute');let d;try{{d=await api('/api/heute')}}catch(e){{box.textContent='Fehler: '+e.message;return}}
+box.innerHTML='';const kach=el('div','kacheln');
+if(d.wetter){{const k=el('div','kachel');k.append(el('div','klein','Wetter'),el('div','gross',d.wetter.temperatur),el('div','klein',d.wetter.text));kach.append(k)}}
+if(d.puls&&d.puls.recovery){{const k=el('div','kachel');k.append(el('div','klein','Recovery'),el('div','gross',d.puls.recovery.split(' ')[0]+' %'),el('div','klein',d.puls.training_heute||''));kach.append(k)}}
+if(kach.children.length)box.append(kach);
+const t=karte('Termine heute');if(!d.termine||!d.termine.length)t.append(el('p','leise',d.termine?'Keine Termine – freier Tag.':'Kalender nicht verbunden.'));
+for(const x of d.termine||[]){{const z=el('div','eintrag');z.append(el('span','zeit',x.uhrzeit),el('span','text',x.titel+(x.ort?' · '+x.ort:'')));t.append(z)}}box.append(t);
+if(d.aufgaben&&d.aufgaben.length){{const k=karte('Aufgaben');for(const x of d.aufgaben){{const z=el('div','eintrag');z.append(el('span','text',x.titel));k.append(z)}}box.append(k)}}
+const offen=Object.entries(d.listen||{{}}).filter(([n,a])=>a.length);if(offen.length){{const k=karte('Einkaufen');
+for(const[n,a]of offen){{const z=el('div','eintrag');z.append(el('span','zeit',(n.replace(/^Einkauf ?/,'')||'Allg.')),el('span','text',a.join(', ')));k.append(z)}}box.append(k)}}
+if(d.geplant&&d.geplant.length){{const k=karte('Als Nächstes');for(const x of d.geplant){{const z=el('div','eintrag');z.append(el('span','zeit',x.wann),el('span','text',x.text));k.append(z)}}box.append(k)}}}}
+
+async function listen(){{const box=document.getElementById('listen');let d;try{{d=await api('/api/listen')}}catch(e){{box.textContent='Fehler: '+e.message;return}}
+box.innerHTML='';const namen=Object.keys(d);if(!namen.length)box.append(el('p','leise','Noch keine Listen. Sag z. B. „Tomaten auf die Rewe-Liste“.'));
+for(const n of namen){{const k=karte(n.replace(/^Einkauf ?/,'')||'Allgemein');if(!d[n].length)k.append(el('p','leise','Alles erledigt ✓'));
+for(const e of d[n]){{const z=el('div','zeile');const c=el('input');c.type='checkbox';c.id='c'+e.id;
+c.onchange=async()=>{{z.style.opacity=.4;try{{await post('/api/listen/abhaken',{{liste:n,id:e.id}});z.remove()}}catch(x){{z.style.opacity=1;c.checked=false}}}};
+const l=el('label',null,e.titel);l.htmlFor='c'+e.id;z.append(c,l);k.append(z)}}
+const f=el('div','neu');const i=el('input');i.type='text';i.placeholder='Artikel hinzufügen';const b=el('button','knopf','+');
+b.onclick=async()=>{{if(!i.value.trim())return;await post('/api/listen',{{laden:n,artikel:[i.value]}});listen()}};
 i.onkeydown=ev=>{{if(ev.key==='Enter')b.onclick()}};f.append(i,b);k.append(f);box.append(k)}}}}
-async function neueListe(){{const v=document.getElementById('neuladen');if(!v.value.trim())return;
-const a=prompt('Erster Artikel für '+v.value+':');if(!a)return;await api('/api/listen',{{laden:v.value,artikel:[a]}});v.value='';laden()}}
-laden();document.addEventListener('visibilitychange',()=>{{if(!document.hidden)laden()}});"""
-    return _seite("Einkaufslisten", inhalt, js)
+document.getElementById('neuliste').onclick=async()=>{{const l=document.getElementById('neuladen'),a=document.getElementById('neuartikel');
+if(!l.value.trim()||!a.value.trim())return;await post('/api/listen',{{laden:l.value,artikel:[a.value]}});l.value='';a.value='';listen()}};
+
+async function weiss(){{const box=document.getElementById('weiss'),vb=document.getElementById('verbrauch');let d;
+try{{d=await api('/api/gedaechtnis')}}catch(e){{box.textContent='Fehler: '+e.message;return}}box.innerHTML='';vb.innerHTML='';
+const titel={{regel:'So willst du\\'s haben',person:'Menschen',fakt:'Über dich',gewohnheit:'Gewohnheiten'}};
+if(!d.eintraege.length)box.append(el('p','leise','Noch nichts – {a} lernt mit jedem Gespräch dazu.'));
+for(const art of Object.keys(titel)){{const liste=d.eintraege.filter(e=>e.art===art);if(!liste.length)continue;const k=karte(titel[art]);
+for(const e of liste){{const z=el('div','eintrag');const w=el('button','weg','✕');w.setAttribute('aria-label','Vergessen');
+w.onclick=async()=>{{await api('/api/gedaechtnis/'+encodeURIComponent(e.id),{{method:'DELETE'}});z.remove()}};z.append(el('span','text',e.text),w);k.append(z)}}box.append(k)}}
+if(d.verbrauch&&d.verbrauch.length){{const k=karte('Verbrauch, gelernt');for(const v of d.verbrauch){{const z=el('div','eintrag');
+z.append(el('span','text',v.artikel+' hält ca. '+v.haelt_etwa_tage+' Tage'),el('span','zeit',new Date(v.naechstes_mal_leer).toLocaleDateString('de-DE',{{day:'numeric',month:'short'}})));k.append(z)}}vb.append(k)}}}}
+
+async function geplant(){{const box=document.getElementById('geplant');let d;try{{d=await api('/api/geplant')}}catch(e){{box.textContent='Fehler: '+e.message;return}}
+box.innerHTML='';if(!d.length){{box.append(el('p','leise','Nichts geplant.'));return}}const k=karte();
+for(const p of d){{const z=el('div','eintrag');const w=el('button','weg','✕');w.setAttribute('aria-label','Löschen');
+w.onclick=async()=>{{await api('/api/geplant/'+encodeURIComponent(p.id),{{method:'DELETE'}});z.remove()}};
+const t=el('span','text');t.append(el('div','art',p.typ==='nachkauf'?'Nachkauf':'Erinnerung'),el('div',null,p.text));
+z.append(el('span','zeit',new Date(p.wann).toLocaleString('de-DE',{{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}})),t,w);k.append(z)}}box.append(k)}}
+
+let start=START;try{{start=localStorage.getItem('theo-reiter')||START}}catch(e){{}}if(START==='listen')start='listen';zeigen(start);
+document.addEventListener('visibilitychange',()=>{{if(!document.hidden){{const a=document.querySelector('.reiter [aria-selected=true]');if(a)zeigen(a.dataset.ziel)}}}});"""
+    return _seite(assistent, inhalt, js).replace("</style>", APP_STIL + "</style>", 1)
+
+
+def listen(*, assistent: str, basis: str, token: str, person: str = "") -> str:
+    return app(assistent=assistent, basis=basis, token=token, person=person, start="listen")

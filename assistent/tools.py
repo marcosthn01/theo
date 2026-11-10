@@ -8,7 +8,9 @@ from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable, Protocol
 from zoneinfo import ZoneInfo
 
-from .einkauf import Einkauf
+from .einkauf import Einkauf, listenname
+from .lernen import ARTEN, mit_art
+from .planer import Planer, Verbrauch, artikel_schluessel
 from .google import Aufgaben, Kalender, Kontakte
 from .puls import Puls
 from .unterwegs import Unterwegs
@@ -76,6 +78,9 @@ class Werkzeuge:
         push_spaeter: Callable[[str, datetime], Awaitable[bool]] | None = None,
         einkauf: Einkauf | None = None,
         puls: Puls | None = None,
+        planer: Planer | None = None,
+        verbrauch: Verbrauch | None = None,
+        person: str = "",
         aufs_handy: Callable[[str], Awaitable[bool]] | None = None,
         websuche: bool = True,
         stadt: str = "",
@@ -90,6 +95,9 @@ class Werkzeuge:
         self.push_spaeter = push_spaeter
         self.einkauf = einkauf
         self.puls = puls
+        self.planer = planer
+        self.verbrauch = verbrauch
+        self.person = person
         self.aufs_handy = aufs_handy
         self.websuche = websuche
         self.stadt = stadt
@@ -191,13 +199,26 @@ class Werkzeuge:
              "LETZTEN Nachricht ausdrücklich zugestimmt hat.", _obj({}))
 
         if self.gedaechtnis:
-            tool("merken", "Merkt sich etwas dauerhaft (z. B. 'Auto steht auf Ebene 3', Vorlieben, Kleidergröße, wichtige Infos).",
-                 _obj({"text": S}, ["text"]))
+            tool("merken",
+                 "Merkt sich etwas dauerhaft. art=regel für Korrekturen/Vorlieben, wie du Dinge erledigen sollst "
+                 "(„nee, mach das so“, „immer …“, „nie …“) – daran hältst du dich ab sofort; fakt für Fakten "
+                 "(„Auto steht auf Ebene 3“, Größen); person für Menschen („Schatz ist Jenny“); gewohnheit für Muster.",
+                 _obj({"text": S, "art": {"type": "string", "enum": list(ARTEN)}}, ["text"]))
             tool("vergessen", "Löscht einen gemerkten Eintrag (id aus der Gedächtnis-Liste).", _obj({"id": S}, ["id"]))
 
-        if self.push_spaeter or self.kalender:
-            tool("erinnerung", "Erinnert den Nutzer zu einem Zeitpunkt per Push aufs Handy (bzw. als Kalender-Erinnerung).",
+        if self.push_spaeter or self.kalender or self.planer:
+            tool("erinnerung", "Erinnert den Nutzer zu einem Zeitpunkt per Push aufs Handy – auch in Wochen oder Monaten.",
                  _obj({"text": S, "wann": {"type": "string", "description": "YYYY-MM-DDTHH:MM Ortszeit"}}, ["text", "wann"]))
+        if self.planer:
+            tool("nachkauf_planen",
+                 "Für Verbrauchsartikel (Klopapier, Spülmittel, Kaffee, Zahnpasta, Waschmittel …): setzt den Artikel kurz bevor "
+                 "er wieder leer sein dürfte von selbst auf die Liste und schickt einen Hinweis. Ohne Erfahrungswert schätze, "
+                 "wie lange er in diesem Haushalt hält. Hat Theo schon einen gelernten Abstand, plant er automatisch – dann "
+                 "nicht nochmal aufrufen.",
+                 _obj({"artikel": S, "laden": S, "in_tagen": {"type": "integer", "description": "in wie vielen Tagen er wieder fehlt"}},
+                      ["artikel", "in_tagen"]))
+            tool("geplant_anzeigen", "Zeigt geplante Erinnerungen und Nachkäufe.", _obj({}))
+            tool("plan_loeschen", "Löscht eine geplante Erinnerung/einen Nachkauf (id aus geplant_anzeigen).", _obj({"id": S}, ["id"]))
 
         if self.websuche:
             neu = model.startswith(_NEUE_WEBTOOLS)
@@ -270,7 +291,10 @@ class Werkzeuge:
             if isinstance(liste, str):
                 liste = [x.strip() for x in liste.replace(" und ", ",").split(",")]
             if name == "einkauf_hinzufuegen":
-                return _json(await ek.hinzufuegen(g("laden"), liste))
+                ergebnis = await ek.hinzufuegen(g("laden"), liste)
+                if self.verbrauch:
+                    ergebnis["verbrauch"] = await self._verbrauch_lernen(ergebnis["liste"], ergebnis["hinzugefuegt"])
+                return _json(ergebnis)
             if name == "einkauf_anzeigen":
                 return _json(await ek.anzeigen(g("laden")))
             if name == "einkauf_abhaken":
@@ -354,8 +378,9 @@ class Werkzeuge:
 
         # --- Gedächtnis
         if name == "merken" and self.gedaechtnis:
-            eid = await self.gedaechtnis.merken(g("text"))
-            return _json({"gemerkt": g("text"), "id": eid})
+            text = mit_art(g("art", "fakt"), g("text"))
+            eid = await self.gedaechtnis.merken(text)
+            return _json({"gemerkt": text, "id": eid})
         if name == "vergessen" and self.gedaechtnis:
             await self.gedaechtnis.vergessen(g("id"))
             return _json({"status": "vergessen"})
@@ -371,10 +396,48 @@ class Werkzeuge:
             if self.push_spaeter and wann - jetzt < timedelta(days=3) - timedelta(minutes=5):
                 if await self.push_spaeter(g("text"), wann):
                     return _json({"status": "Push-Erinnerung gestellt", "wann": f"{wann:%d.%m. %H:%M}"})
+            if self.planer:
+                await self.planer.neu("push", wann, g("text"), self.person)
+                return _json({"status": "Erinnerung geplant", "wann": f"{wann:%d.%m. %H:%M}"})
             if k:
                 await k.eintragen(f"Erinnerung: {g('text')}", wann.strftime("%Y-%m-%dT%H:%M"),
                                   (wann + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M"), erinnerung_min=0)
                 return _json({"status": "als Kalender-Erinnerung eingetragen", "wann": f"{wann:%d.%m. %H:%M}"})
             raise ToolFehler("Erinnerungen gehen nur mit eingerichtetem ntfy (bis 3 Tage) oder Google Kalender.")
 
+        # --- Planer
+        if name == "nachkauf_planen" and self.planer:
+            tage = max(1, min(int(e.get("in_tagen") or 14), 365))
+            plan = await self._nachkauf(g("artikel"), listenname(g("laden")), tage)
+            return _json({"status": "Nachkauf geplant", "artikel": g("artikel"), "am": plan["wann"][:10]})
+        if name == "geplant_anzeigen" and self.planer:
+            plaene = await self.planer.offene(self.person)
+            return _json([{"id": p["id"], "wann": p["wann"], "was": p["text"], "art": p["typ"]} for p in plaene] or "Nichts geplant.")
+        if name == "plan_loeschen" and self.planer:
+            return _json({"status": "gelöscht" if await self.planer.loeschen(g("id")) else "gab es nicht"})
+
         raise ToolFehler(f"Werkzeug {name} ist nicht eingerichtet.")
+
+    async def _nachkauf(self, artikel: str, liste: str, in_tagen: int) -> dict:
+        schluessel = artikel_schluessel(artikel)
+        await self.planer.nachkauf_entfernen(schluessel)
+        wann = (datetime.now(self.tz) + timedelta(days=in_tagen)).replace(hour=9, minute=0, second=0, microsecond=0)
+        return await self.planer.neu("nachkauf", wann, f"{artikel} dürfte bald leer sein", self.person,
+                                     artikel=artikel, liste=liste, schluessel=schluessel)
+
+    async def _verbrauch_lernen(self, liste: str, neu: list[str]) -> dict:
+        """Notiert, dass etwas leer ist, und plant den Nachkauf selbst, sobald Theo den Rhythmus kennt."""
+        infos = {}
+        for artikel in neu:
+            info = await self.verbrauch.notieren(artikel)
+            if self.planer:
+                if info.get("haelt_etwa_tage"):
+                    plan = await self._nachkauf(artikel, liste, max(1, info["haelt_etwa_tage"] - 2))
+                    info["nachkauf_automatisch_geplant"] = plan["wann"][:10]
+                else:
+                    # Alte Planung ist überholt (ist ja jetzt leer). Gerade eben angelegte Planungen bleiben,
+                    # damit ein gleichzeitiger nachkauf_planen-Aufruf nicht wieder gelöscht wird.
+                    await self.planer.nachkauf_entfernen(info["schluessel"], vor=datetime.now(self.tz) - timedelta(minutes=2))
+            info.pop("schluessel", None)
+            infos[artikel] = info
+        return infos

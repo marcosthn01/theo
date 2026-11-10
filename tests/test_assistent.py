@@ -38,11 +38,16 @@ class FakeClaude:
     def __init__(self, antworten, verzoegerung=0.0):
         self.antworten = list(antworten)
         self.anfragen = []
+        self.lern_anfragen = []
+        self.lernen = {"lernen": [], "veraltet": []}
         self.verzoegerung = verzoegerung
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
         self.messages = SimpleNamespace(create=self._create)
 
     async def _create(self, **kwargs):
+        if kwargs.get("output_config", {}).get("format"):  # Lernrunde im Hintergrund
+            self.lern_anfragen.append(kwargs)
+            return SimpleNamespace(stop_reason="end_turn", content=[text(json.dumps(self.lernen))])
         self.anfragen.append(json.loads(json.dumps(kwargs, default=lambda o: o.__dict__)))
         if self.verzoegerung:
             await asyncio.sleep(self.verzoegerung)
