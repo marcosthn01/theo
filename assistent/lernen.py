@@ -41,7 +41,11 @@ Arten:
 „immer“, „nie“, „mach das so“. Beispiele: „Nachrichten an Jenny immer mit Herz-Emoji“, „Drogerie-Sachen \
 kommen auf die Rossmann-Liste, nicht DM“, „Termine immer mit Erinnerung 30 Minuten vorher“.
 - fakt: stabile Fakten über {name} (Arbeit, Wohnort, Auto, Größen, Allergien, Abos, Geräte).
-- person: wichtige Menschen und wie {name} sie nennt („Schatz ist Jenny, seine Freundin“).
+- person: wichtige Menschen und wie {name} sie nennt („Schatz ist Jenny, seine Freundin“) – und wie er \
+mit ihnen schreibt. Achte besonders auf Nachrichten, die Theo verschickt hat (nachricht_senden), auf \
+Formulierungen, die {name} selbst diktiert, und auf seine Korrekturen dazu. Halte das als EINEN Eintrag pro \
+Person fest: „Schreibstil mit Jenny: nennt sie Maus, schreibt klein, kurz, gern ❤️“ – und ergänze ihn, \
+indem du den alten Eintrag unter „veraltet“ nennst und die erweiterte Fassung neu schreibst.
 - gewohnheit: wiederkehrende Muster („kauft samstags bei Rewe ein“, „trainiert meist abends“).
 
 Nur Neues und Konkretes, das auch nächsten Monat noch gilt. Nichts Einmaliges (einzelne Termine, \
@@ -67,6 +71,58 @@ SCHEMA = {
     "required": ["lernen", "veraltet"],
     "additionalProperties": False,
 }
+
+
+MAILSTIL_SYSTEM = """Du lernst, wie {name} E-Mails schreibt, damit sein Assistent künftig Mails in seinem \
+Stil formulieren kann. Unten stehen Ausschnitte aus seinen gesendeten Mails. Beschreibe knapp auf Deutsch: \
+Du/Sie und wann, typische Anreden, Grußformeln, Signatur (wörtlich, ohne Telefonnummern), Länge und Ton. \
+Gib außerdem bis zu 5 Menschen an, mit denen er erkennbar oft und vertraut schreibt, mit ihrer Rolle \
+(z. B. „Thomas – Kollege“), aber nur wenn das klar aus den Mails hervorgeht. Nichts Sensibles."""
+
+MAILSTIL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "stil": {"type": "string"},
+        "menschen": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["stil", "menschen"],
+    "additionalProperties": False,
+}
+
+
+async def mailstil_lernen(client: anthropic.AsyncAnthropic, model: str, postfach, gedaechtnis, name: str) -> list[str]:
+    """Einmalig und von selbst: liest die letzten gesendeten Mails und merkt sich den Schreibstil."""
+    gesendet = await postfach.suchen(text="in:sent", tage=365, anzahl=20)
+    auszuege = []
+    for m in gesendet[:20]:
+        try:
+            mail = await postfach.lesen(m["id"])
+        except Exception:
+            continue
+        text = mail.get("text", "")
+        # zitierte Antworten abschneiden
+        for marke in ("\nAm ", "\nOn ", "\n-----", "\n>", "\nVon:"):
+            if marke in text:
+                text = text.split(marke)[0]
+        if len(text.strip()) > 30:
+            auszuege.append(f"An: {mail.get('an', '')}\nBetreff: {mail.get('betreff', '')}\n{text.strip()[:700]}")
+    if len(auszuege) < 3:
+        return []
+    resp = await client.messages.create(
+        model=model,
+        max_tokens=4000,
+        system=MAILSTIL_SYSTEM.format(name=name or "der Nutzer"),
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": MAILSTIL_SCHEMA}},
+        messages=[{"role": "user", "content": "\n\n---\n\n".join(auszuege)}],
+    )
+    if resp.stop_reason not in ("end_turn", "stop_sequence"):
+        return []
+    daten = json.loads(next(b.text for b in resp.content if b.type == "text"))
+    neu = [mit_art("regel", f"E-Mail-Stil: {daten['stil'].strip()}")]
+    neu += [mit_art("person", m.strip()) for m in daten.get("menschen", [])[:5] if m.strip()]
+    for eintrag in neu:
+        await gedaechtnis.merken(eintrag)
+    return neu
 
 
 class Lerner:

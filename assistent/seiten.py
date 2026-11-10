@@ -170,16 +170,26 @@ self.addEventListener('notificationclick', e => {
 
 
 APP_STIL = """
-.app{padding:0 0 110px}
-.app-kopf{display:flex;align-items:baseline;justify-content:space-between;margin:6px 0 10px}
-.app-kopf h1{margin:0;font-size:28px;letter-spacing:-.01em}.datum{color:var(--leise);font-size:14px}
-.frage{display:flex;gap:8px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:8px 0;z-index:5}
-.frage input{flex:1;min-width:0}.blase{background:var(--karte);border:1px solid var(--rand);border-radius:14px;padding:12px 14px;margin:6px 0 4px}
-.blase .wer{font-size:12px;color:var(--leise);text-transform:uppercase;letter-spacing:.06em}
+.app{padding:0 0 150px}
+.app-kopf{display:flex;align-items:center;gap:10px;margin:4px 0 10px}
+.app-kopf h1{margin:0;font-size:28px;letter-spacing:-.01em;flex:1}.datum{color:var(--leise);font-size:13px}
+.ton{background:var(--karte);border:1px solid var(--rand);border-radius:99px;width:38px;height:38px;font-size:17px;cursor:pointer;color:var(--text)}
+.verlauf{display:flex;flex-direction:column;gap:8px}
+.msg{max-width:85%;padding:9px 13px;border-radius:18px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.ich{align-self:flex-end;background:var(--akzent);color:var(--bg);border-bottom-right-radius:6px}
+.msg.theo{align-self:flex-start;background:var(--karte);border:1px solid var(--rand);border-bottom-left-radius:6px}
+.msg.theo .hinweis{display:block;font-size:12px;color:var(--leise);margin-top:4px}
+.vorschlaege{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.vorschlag{background:var(--karte);border:1px solid var(--rand);border-radius:99px;padding:8px 12px;font-size:14px;cursor:pointer;color:var(--text)}
+.eingabe{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom,0px));background:var(--bg);
+padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));z-index:5;border-top:1px solid var(--rand)}
+.eingabe form{display:flex;gap:8px;max-width:560px;margin:0 auto}.eingabe input{flex:1;min-width:0;border-radius:99px!important;padding-left:16px!important}
+.eingabe button{margin:0;border-radius:99px;width:44px;padding:0}
+.eingabe[hidden]{display:none}
 .reiter{position:fixed;left:0;right:0;bottom:0;background:var(--karte);border-top:1px solid var(--rand);display:flex;
-justify-content:space-around;padding:8px max(8px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));z-index:6}
-.reiter button{background:none;border:0;color:var(--leise);font:600 12px -apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 10px;cursor:pointer}
-.reiter button .sym{font-size:20px;line-height:1}.reiter button[aria-selected=true]{color:var(--akzent)}
+justify-content:space-around;padding:6px max(4px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px));z-index:6}
+.reiter button{background:none;border:0;color:var(--leise);font:600 11px -apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 6px;cursor:pointer;flex:1}
+.reiter button .sym{font-size:19px;line-height:1}.reiter button[aria-selected=true]{color:var(--akzent)}
 .ansicht[hidden]{display:none}.kacheln{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .kachel{background:var(--karte);border:1px solid var(--rand);border-radius:14px;padding:12px}
 .kachel .gross{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}.kachel .klein{font-size:13px;color:var(--leise)}
@@ -187,61 +197,81 @@ justify-content:space-around;padding:8px max(8px,env(safe-area-inset-right,0px))
 .eintrag .zeit{min-width:3.4em;font-variant-numeric:tabular-nums;color:var(--leise);font-size:14px}.eintrag .text{flex:1;min-width:0}
 .weg{background:none;border:0;color:var(--leise);font-size:18px;cursor:pointer;padding:0 4px}
 .art{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--akzent);font-weight:700}
-.neu{flex-wrap:wrap}.neu input[type=text]{flex:1 1 160px;min-width:0}.neu input[type=file]{flex:1 1 160px;min-width:0;font-size:14px}
+.neu{flex-wrap:wrap}.neu input[type=text]{flex:1 1 160px;min-width:0}
 """
 
 
-def app(*, assistent: str, basis: str, token: str, person: str, start: str = "heute") -> str:
+def app(*, assistent: str, basis: str, token: str, person: str, start: str = "chat") -> str:
     a = escape(assistent)
     inhalt = f"""<div class="app">
-<div class="app-kopf"><h1>{a}</h1><span class="datum" id="datum"></span></div>
-<form class="frage" id="frageform"><input type="text" id="fragefeld" placeholder="Sag {a}, was zu tun ist …" autocomplete="off" enterkeyhint="send">
-<button class="knopf" style="margin:0" type="submit">↑</button></form><div id="gespraech"></div>
+<div class="app-kopf"><h1>{a}</h1><span class="datum" id="datum"></span>
+<button class="ton" id="ton" type="button" aria-label="Ton an/aus">🔇</button></div>
 
-<section class="ansicht" id="v-heute"><div id="pushkarte"></div><div id="heute"><p class="leise">Lädt …</p></div></section>
+<section class="ansicht" id="v-chat"><div class="verlauf" id="verlauf"></div>
+<div class="vorschlaege" id="vorschlaege"></div></section>
+
+<section class="ansicht" id="v-heute" hidden><div id="pushkarte"></div><div id="heute"><p class="leise">Lädt …</p></div></section>
 
 <section class="ansicht" id="v-listen" hidden><div id="listen"></div>
 <div class="karte"><h2>Neue Liste</h2><div class="neu"><input type="text" id="neuladen" placeholder="Laden, z. B. Ikea">
 <input type="text" id="neuartikel" placeholder="Erster Artikel"><button class="knopf" id="neuliste" type="button">+</button></div></div></section>
 
-<section class="ansicht" id="v-weiss" hidden><p class="leise">Das hat {a} über {escape(person or 'dich')} gelernt. Stimmt was nicht? Antippen ✕ – oder sag's {a} einfach.</p>
-<div id="weiss"></div><div id="verbrauch"></div>
-<div class="karte"><h2>Schreibstil lernen</h2><p class="leise">Damit {a} WhatsApps genau so schreibt wie du:
-in WhatsApp den Chat öffnen → Name oben antippen → <b>Chat exportieren</b> → <b>Ohne Medien</b> → <b>In Dateien sichern</b>.
-Dann hier hochladen. Der Chat wird einmal ausgewertet und nicht gespeichert – {a} merkt sich nur den Stil.</p>
-<div class="neu"><input type="text" id="stilkontakt" placeholder="Kontakt, z. B. Schatz"></div>
-<div class="neu"><input type="text" id="stilich" placeholder="Dein Name im Chat (falls nötig)"></div>
-<div class="neu"><input type="file" id="stildatei" accept=".zip,.txt"><button class="knopf" id="stilknopf" type="button">Lernen</button></div>
-<p id="stilerg" class="leise"></p></div></section>
+<section class="ansicht" id="v-gedaechtnis" hidden><p class="leise">Alles, was {a} sich über {escape(person or 'dich')} gemerkt hat – von selbst gelernt oder
+von dir gesagt. Stimmt was nicht? ✕ antippen oder {a} einfach sagen, wie's richtig ist.</p><div id="gedaechtnis"></div></section>
 
 <section class="ansicht" id="v-geplant" hidden><p class="leise">Erinnerungen und Nachkäufe, die {a} für dich im Blick hat.</p><div id="geplant"></div></section>
 </div>
+<div class="eingabe" id="eingabe"><form id="frageform"><input type="text" id="fragefeld" placeholder="Schreib {a} …" autocomplete="off" enterkeyhint="send">
+<button class="knopf" type="submit" aria-label="Senden">↑</button></form></div>
 <nav class="reiter" role="tablist">
+<button role="tab" data-ziel="chat"><span class="sym">💬</span>{a}</button>
 <button role="tab" data-ziel="heute"><span class="sym">☀︎</span>Heute</button>
 <button role="tab" data-ziel="listen"><span class="sym">☰</span>Listen</button>
-<button role="tab" data-ziel="weiss"><span class="sym">✦</span>{a} weiß</button>
+<button role="tab" data-ziel="gedaechtnis"><span class="sym">✦</span>Gedächtnis</button>
 <button role="tab" data-ziel="geplant"><span class="sym">◷</span>Geplant</button></nav>"""
-    js = f"""const B={json.dumps(basis)},K={json.dumps(token)},START={json.dumps(start)};
+    js = f"""const B={json.dumps(basis)},K={json.dumps(token)},START={json.dumps(start)},NAME={json.dumps(assistent)};
+const lies=(k,d)=>{{try{{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}}catch(e){{return d}}}};
+const merk=(k,v)=>{{try{{localStorage.setItem(k,JSON.stringify(v))}}catch(e){{}}}};
 async function api(pfad,opt){{const r=await fetch(B+pfad+(pfad.includes('?')?'&':'?')+'key='+encodeURIComponent(K),opt||{{}});
 if(!r.ok)throw new Error((await r.text())||r.status);return r.headers.get('content-type','').includes('json')?r.json():r.text()}}
 const post=(pfad,d)=>api(pfad,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(d)}});
 function el(tag,cls,text){{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}}
 function karte(titel){{const k=el('div','karte');if(titel)k.append(el('h2',null,titel));return k}}
+const tag=d=>new Date(d).toLocaleDateString('de-DE',{{day:'numeric',month:'short'}});
 function zeigen(ziel){{document.querySelectorAll('.ansicht').forEach(v=>v.hidden=v.id!=='v-'+ziel);
 document.querySelectorAll('.reiter button').forEach(b=>b.setAttribute('aria-selected',b.dataset.ziel===ziel));
-try{{localStorage.setItem('theo-reiter',ziel)}}catch(e){{}}({{heute:heute,listen:listen,weiss:weiss,geplant:geplant}})[ziel]()}}
+document.getElementById('eingabe').hidden=ziel!=='chat';merk('theo-reiter',ziel);
+({{chat:chat,heute:heute,listen:listen,gedaechtnis:gedaechtnis,geplant:geplant}})[ziel]()}}
 document.querySelectorAll('.reiter button').forEach(b=>b.onclick=()=>zeigen(b.dataset.ziel));
-document.getElementById('datum').textContent=new Date().toLocaleDateString('de-DE',{{weekday:'long',day:'numeric',month:'long'}});
+document.getElementById('datum').textContent=new Date().toLocaleDateString('de-DE',{{weekday:'short',day:'numeric',month:'short'}});
 
-let spieler;document.getElementById('frageform').onsubmit=async ev=>{{ev.preventDefault();const f=document.getElementById('fragefeld');
-const t=f.value.trim();if(!t)return;f.value='';const g=document.getElementById('gespraech');
-const b=el('div','blase');b.append(el('div','wer','Du'),el('div',null,t));g.append(b);
-const a=el('div','blase');a.append(el('div','wer',{json.dumps(assistent)}),el('div',null,'…'));g.append(a);
-try{{const r=await post('/frage?format=json',{{text:t,kanal:'Theo-App'}});a.lastChild.textContent=r.antwort;
-if(r.audio){{if(spieler)spieler.pause();spieler=new Audio(r.audio);spieler.play().catch(()=>{{}})}}
-if(r.nachricht_an)a.append(el('div','leise','Nachrichten an '+r.nachricht_an+' gehen nur über den Siri-Kurzbefehl raus.'));
-const aktiv=document.querySelector('.reiter [aria-selected=true]');if(aktiv)zeigen(aktiv.dataset.ziel)}}
-catch(e){{a.lastChild.textContent='Fehler: '+e.message}}}};
+// Ton: standardmäßig aus (zum Tippen, wenn du nicht sprechen kannst). Mit Ton: Theos Stimme oder die beste iPhone-Stimme.
+let tonAn=lies('theo-ton',false),spieler;const tonKnopf=document.getElementById('ton');
+const tonZeigen=()=>{{tonKnopf.textContent=tonAn?'🔊':'🔇'}};tonZeigen();
+tonKnopf.onclick=()=>{{tonAn=!tonAn;merk('theo-ton',tonAn);tonZeigen();if(!tonAn){{if(spieler)spieler.pause();speechSynthesis&&speechSynthesis.cancel()}}}};
+function geraetestimme(){{const v=(window.speechSynthesis?speechSynthesis.getVoices():[]).filter(x=>x.lang&&x.lang.startsWith('de'));
+return v.find(x=>/premium/i.test(x.name))||v.find(x=>/erweitert|enhanced|siri/i.test(x.name))||v[0]}}
+function sprechen(text,audio){{if(!tonAn)return;if(spieler)spieler.pause();
+if(audio){{spieler=new Audio(audio);spieler.play().catch(()=>{{}});return}}
+if(window.speechSynthesis){{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='de-DE';const s=geraetestimme();if(s)u.voice=s;speechSynthesis.speak(u)}}}}
+
+// Chat
+let verlauf=lies('theo-verlauf',[]);
+const VORSCHLAEGE=['Was steht heute an?','Tomaten auf die Rewe-Liste','Wie ist meine Recovery?','Erinner mich in einer Stunde an die Wäsche','Was hast du dir über mich gemerkt?'];
+function blase(m){{const b=el('div','msg '+(m.wer==='ich'?'ich':'theo'),m.text);if(m.hinweis)b.append(el('span','hinweis',m.hinweis));
+if(m.whatsapp){{const a=el('a','knopf zweit','In WhatsApp öffnen');a.href='https://wa.me/?text='+encodeURIComponent(m.whatsapp);a.target='_blank';a.rel='noopener';
+a.style.cssText='display:inline-block;margin-top:8px;font-size:14px;padding:7px 12px';b.append(el('br'),a)}}return b}}
+function chat(){{const box=document.getElementById('verlauf');box.innerHTML='';verlauf.slice(-60).forEach(m=>box.append(blase(m)));
+const v=document.getElementById('vorschlaege');v.innerHTML='';if(!verlauf.length){{box.append(el('p','leise','Tipp einfach rein, was zu tun ist – so wie du es ihm sagen würdest.'));
+VORSCHLAEGE.forEach(t=>{{const b=el('button','vorschlag',t);b.type='button';b.onclick=()=>senden(t);v.append(b)}})}}
+window.scrollTo(0,document.body.scrollHeight)}}
+async function senden(t){{t=t.trim();if(!t)return;verlauf.push({{wer:'ich',text:t}});chat();
+const box=document.getElementById('verlauf');const warte=el('div','msg theo','…');box.append(warte);window.scrollTo(0,document.body.scrollHeight);
+try{{const r=await post('/frage?format=json',{{text:t,kanal:'Theo-App (getippt)'}});
+const m={{wer:'theo',text:r.antwort}};if(r.nachricht_an){{m.hinweis='An '+r.nachricht_an+': „'+r.nachricht_text+'“ – Chat auswählen, senden.';m.whatsapp=r.nachricht_text}}
+verlauf.push(m);verlauf=verlauf.slice(-80);merk('theo-verlauf',verlauf);chat();sprechen(r.antwort,r.audio)}}
+catch(e){{warte.textContent='Hat nicht geklappt: '+e.message}}}}
+document.getElementById('frageform').onsubmit=ev=>{{ev.preventDefault();const f=document.getElementById('fragefeld');const t=f.value;f.value='';senden(t)}};
 
 async function heute(){{const box=document.getElementById('heute');let d;try{{d=await api('/api/heute')}}catch(e){{box.textContent='Fehler: '+e.message;return}}
 box.innerHTML='';const kach=el('div','kacheln');
@@ -256,7 +286,7 @@ for(const[n,a]of offen){{const z=el('div','eintrag');z.append(el('span','zeit',(
 if(d.geplant&&d.geplant.length){{const k=karte('Als Nächstes');for(const x of d.geplant){{const z=el('div','eintrag');z.append(el('span','zeit',x.wann),el('span','text',x.text));k.append(z)}}box.append(k)}}}}
 
 async function listen(){{const box=document.getElementById('listen');let d;try{{d=await api('/api/listen')}}catch(e){{box.textContent='Fehler: '+e.message;return}}
-box.innerHTML='';const namen=Object.keys(d);if(!namen.length)box.append(el('p','leise','Noch keine Listen. Sag z. B. „Tomaten auf die Rewe-Liste“.'));
+box.innerHTML='';const namen=Object.keys(d);if(!namen.length)box.append(el('p','leise','Noch keine Listen. Schreib oder sag z. B. „Tomaten auf die Rewe-Liste“.'));
 for(const n of namen){{const k=karte(n.replace(/^Einkauf ?/,'')||'Allgemein');if(!d[n].length)k.append(el('p','leise','Alles erledigt ✓'));
 for(const e of d[n]){{const z=el('div','zeile');const c=el('input');c.type='checkbox';c.id='c'+e.id;
 c.onchange=async()=>{{z.style.opacity=.4;try{{await post('/api/listen/abhaken',{{liste:n,id:e.id}});z.remove()}}catch(x){{z.style.opacity=1;c.checked=false}}}};
@@ -267,15 +297,15 @@ i.onkeydown=ev=>{{if(ev.key==='Enter')b.onclick()}};f.append(i,b);k.append(f);bo
 document.getElementById('neuliste').onclick=async()=>{{const l=document.getElementById('neuladen'),a=document.getElementById('neuartikel');
 if(!l.value.trim()||!a.value.trim())return;await post('/api/listen',{{laden:l.value,artikel:[a.value]}});l.value='';a.value='';listen()}};
 
-async function weiss(){{const box=document.getElementById('weiss'),vb=document.getElementById('verbrauch');let d;
-try{{d=await api('/api/gedaechtnis')}}catch(e){{box.textContent='Fehler: '+e.message;return}}box.innerHTML='';vb.innerHTML='';
-const titel={{regel:'So willst du\\'s haben',person:'Menschen',fakt:'Über dich',gewohnheit:'Gewohnheiten'}};
-if(!d.eintraege.length)box.append(el('p','leise','Noch nichts – {a} lernt mit jedem Gespräch dazu.'));
+async function gedaechtnis(){{const box=document.getElementById('gedaechtnis');let d;try{{d=await api('/api/gedaechtnis')}}catch(e){{box.textContent='Fehler: '+e.message;return}}box.innerHTML='';
+const titel={{regel:'So willst du\\'s haben',person:'Menschen & wie du mit ihnen schreibst',fakt:'Über dich',gewohnheit:'Gewohnheiten'}};
+if(!d.eintraege.length&&!(d.verbrauch||[]).length)box.append(el('p','leise','Noch nichts – '+NAME+' lernt mit jedem Gespräch dazu.'));
 for(const art of Object.keys(titel)){{const liste=d.eintraege.filter(e=>e.art===art);if(!liste.length)continue;const k=karte(titel[art]);
 for(const e of liste){{const z=el('div','eintrag');const w=el('button','weg','✕');w.setAttribute('aria-label','Vergessen');
 w.onclick=async()=>{{await api('/api/gedaechtnis/'+encodeURIComponent(e.id),{{method:'DELETE'}});z.remove()}};z.append(el('span','text',e.text),w);k.append(z)}}box.append(k)}}
-if(d.verbrauch&&d.verbrauch.length){{const k=karte('Verbrauch, gelernt');for(const v of d.verbrauch){{const z=el('div','eintrag');
-z.append(el('span','text',v.artikel+' hält ca. '+v.haelt_etwa_tage+' Tage'),el('span','zeit',new Date(v.naechstes_mal_leer).toLocaleDateString('de-DE',{{day:'numeric',month:'short'}})));k.append(z)}}vb.append(k)}}}}
+if(d.verbrauch&&d.verbrauch.length){{const k=karte('Verbrauch');for(const v of d.verbrauch){{const z=el('div','eintrag');
+const satz=v.haelt_etwa_tage?v.artikel+' hält bei euch ca. '+v.haelt_etwa_tage+' Tage – nächstes Mal leer etwa am '+tag(v.naechstes_mal_leer).replace(/\.$/,'')+'.'
+:v.artikel+' war am '+tag(v.zuletzt_leer)+' leer – den Rhythmus lerne ich noch.';z.append(el('span','text',satz));k.append(z)}}box.append(k)}}}}
 
 async function geplant(){{const box=document.getElementById('geplant');let d;try{{d=await api('/api/geplant')}}catch(e){{box.textContent='Fehler: '+e.message;return}}
 box.innerHTML='';if(!d.length){{box.append(el('p','leise','Nichts geplant.'));return}}const k=karte();
@@ -287,24 +317,18 @@ z.append(el('span','zeit',new Date(p.wann).toLocaleString('de-DE',{{day:'numeric
 function schluesselBytes(b){{const p='='.repeat((4-b.length%4)%4);const r=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))}}
 const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 async function push(){{const box=document.getElementById('pushkarte');box.innerHTML='';
-if(!('serviceWorker' in navigator)){{return}}let reg;try{{reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready}}catch(e){{return}}
-if(!('PushManager' in window)){{if(!standalone){{const k=karte('Mitteilungen von {a}');k.append(el('p','leise','Damit {a} dir Mitteilungen schicken kann: unten auf Teilen → „Zum Home-Bildschirm“, dann {a} von dort öffnen.'));box.append(k)}}return}}
-const abo=await reg.pushManager.getSubscription();
-if(abo){{post('/api/push/abo',abo.toJSON()).catch(()=>{{}});return}}
-const k=karte('Mitteilungen von {a}');k.append(el('p','leise','Erinnerungen, Nachkäufe, Briefing und Antworten, die länger dauern – direkt als Mitteilung, ohne Extra-App.'));
+if(!('serviceWorker' in navigator))return;let reg;try{{reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready}}catch(e){{return}}
+if(!('PushManager' in window)){{if(!standalone){{const k=karte('Mitteilungen von '+NAME);k.append(el('p','leise','Damit '+NAME+' dir Mitteilungen schicken kann: unten auf Teilen → „Zum Home-Bildschirm“, dann von dort öffnen.'));box.append(k)}}return}}
+const abo=await reg.pushManager.getSubscription();if(abo){{post('/api/push/abo',abo.toJSON()).catch(()=>{{}});return}}
+const k=karte('Mitteilungen von '+NAME);k.append(el('p','leise','Erinnerungen, Nachkäufe, Briefing und Antworten, die länger dauern – direkt als Mitteilung.'));
 const b=el('button','knopf','Mitteilungen erlauben');b.onclick=async()=>{{try{{const erlaubt=await Notification.requestPermission();
 if(erlaubt!=='granted'){{b.textContent='Nicht erlaubt – in den iPhone-Einstellungen änderbar';return}}
 const sk=await api('/api/push/schluessel');const neu=await reg.pushManager.subscribe({{userVisibleOnly:true,applicationServerKey:schluesselBytes(sk.schluessel)}});
 await post('/api/push/abo',neu.toJSON());await post('/api/push/test',{{}});box.innerHTML=''}}catch(e){{b.textContent='Fehler: '+e.message}}}};
 k.append(b);box.append(k)}}
 push();
-document.getElementById('stilknopf').onclick=async()=>{{const f=document.getElementById('stildatei').files[0],k=document.getElementById('stilkontakt').value.trim();
-const erg=document.getElementById('stilerg');if(!f||!k){{erg.textContent='Bitte Kontakt eintragen und Datei wählen.';return}}erg.textContent='Lerne deinen Stil …';
-try{{const r=await fetch(B+'/api/stil?key='+encodeURIComponent(K)+'&kontakt='+encodeURIComponent(k)+'&ich='+encodeURIComponent(document.getElementById('stilich').value.trim()),{{method:'POST',body:f}});
-if(!r.ok)throw new Error(await r.text());const d=await r.json();erg.textContent='Gelernt aus '+d.anzahl+' Nachrichten: '+d.stil;weiss()}}
-catch(e){{erg.textContent='Fehler: '+e.message}}}};
-let start=START;try{{start=localStorage.getItem('theo-reiter')||START}}catch(e){{}}if(START==='listen')start='listen';zeigen(start);
-document.addEventListener('visibilitychange',()=>{{if(!document.hidden){{const a=document.querySelector('.reiter [aria-selected=true]');if(a)zeigen(a.dataset.ziel)}}}});"""
+let start=START==='listen'?'listen':lies('theo-reiter',START);if(!document.getElementById('v-'+start))start='chat';zeigen(start);
+document.addEventListener('visibilitychange',()=>{{if(!document.hidden){{const a=document.querySelector('.reiter [aria-selected=true]');if(a&&a.dataset.ziel!=='chat')zeigen(a.dataset.ziel)}}}});"""
     kopf = (f'<link rel="manifest" href="/manifest.webmanifest?key={escape(token)}">'
             '<link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#2f6b4f">'
             f'<meta name="apple-mobile-web-app-title" content="{a}"><meta name="apple-mobile-web-app-status-bar-style" content="default">')

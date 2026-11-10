@@ -115,6 +115,11 @@ class Verbrauch:
         return {"schluessel": s, **self._auswerten(eintrag["name"], eintrag["leer"])}
 
     async def uebersicht(self) -> list[dict]:
+        """Nur Artikel, deren Rhythmus Theo schon kennt."""
+        return [i for i in await self.alle() if "haelt_etwa_tage" in i]
+
+    async def alle(self) -> list[dict]:
+        """Alles, was Theo zum Verbrauch weiß – auch Artikel, die erst einmal leer waren."""
         alle = await self._artikel()
         infos = [self._auswerten(e["name"], e["leer"]) for e in alle.values() if e["leer"]]
-        return sorted((i for i in infos if "haelt_etwa_tage" in i), key=lambda i: i["naechstes_mal_leer"])
+        return sorted(infos, key=lambda i: (i.get("naechstes_mal_leer") or "9999", i["artikel"].casefold()))

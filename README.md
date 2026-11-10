@@ -118,31 +118,28 @@ Normale Fragen sollten so nach wenigen Sekunden beantwortet sein. Gemessen habe 
 Theo läuft auf einem eigenen kleinen Server in der Cloud (Render, Frankfurt). Dein Laptop kann aus
 sein, und diesen Chat braucht Theo auch nicht. Die ganze Einrichtung geht am Handy.
 
-## Die Stimme
+## Die Stimme: unbegrenzt und gratis
 
-Theo spricht mit einer natürlichen Stimme statt mit Siri. `ASSISTENT_STIMME=auto` (Standard) nimmt
-die beste eingerichtete Stimme. Fällt eine aus, springt automatisch die nächste ein, zur Not liest
-Siri.
+Theo nutzt standardmäßig nur Stimmen ohne Kontingent. Dir geht also nie die Stimme aus:
 
-| Stimme | Klang | Kosten | Einrichten |
+| Stimme | Klang | Kosten | Wie |
 |---|---|---|---|
-| **Google Chirp 3 HD** (empfohlen) | sehr menschlich, auf dem Niveau des ChatGPT-Sprachmodus | **gratis** bis 1 Mio. Zeichen im Monat. Das sind mehrere tausend Antworten. Theo bremst bei 900.000 und nimmt dann die nächste Stimme. | `GOOGLE_TTS_KEY` |
-| OpenAI | die Stimmen aus ChatGPT | ca. 1–2 €/Monat. **Nicht** im ChatGPT-Abo enthalten, die API wird extra abgerechnet. | `OPENAI_API_KEY` |
-| ElevenLabs | sehr menschlich | kleines Gratis-Kontingent | `ELEVENLABS_API_KEY` |
-| Edge | gut, aber hörbar eine Vorlesestimme | gratis | nichts |
+| **iPhone-Premium- und Siri-Stimmen** (empfohlen) | die natürlichsten Gratis-Stimmen, auf dem Gerät, ohne Verzögerung | gratis, unbegrenzt, offline | einmal laden (siehe unten), der Kurzbefehl spricht damit |
+| **Edge-Neuralstimme** (Server) | gut, natürlich, etwas Vorlese-Ton | gratis, unbegrenzt, ohne Konto | ist voreingestellt (`ASSISTENT_STIMME=auto`) |
 
-**Google-Stimme einrichten** (im selben Google-Cloud-Projekt wie Schritt 4):
-1. *Abrechnung* → ein Rechnungskonto mit Karte anlegen. Google verlangt das auch für das
-   Gratis-Kontingent.
-   - Tipp: Unter *Budgets & Benachrichtigungen* ein Budget von 1 € mit Mail-Warnung setzen.
-2. *APIs & Dienste → Bibliothek* → **Cloud Text-to-Speech API** aktivieren.
-3. *APIs & Dienste → Anmeldedaten* → **API-Schlüssel erstellen**, beschränkt auf die
-   Text-to-Speech API.
-4. Den Schlüssel bei Render als `GOOGLE_TTS_KEY` eintragen.
+So bekommst du die beste iPhone-Stimme:
+1. *Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch*.
+2. Eine Stimme mit **„(Premium)“** oder **„(Erweitert)“** oder eine Siri-Stimme laden.
+3. Im Kurzbefehl bei **„Text sprechen“** genau diese Stimme auswählen.
 
-**Probehören:** Auf deiner Übersichtsseite (`/verwaltung`) kannst du alle Stimmen antippen und
-anhören. Die passende Zeile, z. B. `GOOGLE_STIMME=de-DE-Chirp3-HD-Fenrir`, trägst du dann bei Render
-ein.
+Willst du nur die iPhone-Stimme, setz `ASSISTENT_STIMME=aus`. Dann schickt der Server keine eigene
+Audiodatei, und das iPhone spricht selbst. Das geht etwa eine halbe Sekunde schneller.
+
+Google und OpenAI lassen sich weiterhin einschalten (`GOOGLE_TTS_KEY`, `OPENAI_API_KEY`). Die
+haben aber ein Kontingent bzw. kosten Geld und sind deshalb nicht voreingestellt.
+
+**In der Theo-App** ist der Ton standardmäßig aus, damit du tippen kannst, wenn du gerade nicht
+sprechen kannst. Mit 🔊 oben rechts schaltest du ihn an.
 
 ## Mitteilungen
 
@@ -155,17 +152,20 @@ das Morgen-Briefing, längere Antworten und „schick mir das aufs Handy“.
 Das geht auf dem iPhone ab iOS 16.4. Als Ersatz bleibt die App ntfy, falls du die schon
 eingerichtet hast.
 
-## WhatsApp in deinem Ton
+## Theo lernt von selbst, ohne Hochladen
 
-Theo schreibt WhatsApps so, wie *du* mit der Person schreibst. So bringst du es ihm bei:
-1. In WhatsApp den Chat öffnen → Name oben antippen → **Chat exportieren** → **Ohne Medien** → in
-   Dateien sichern.
-2. Theo-App → *Theo weiß* → **Schreibstil lernen** → Kontakt (z. B. „Schatz“) eintragen und die
-   Datei hochladen.
+- **Mail-Stil:** Sobald Google verbunden ist, liest Theo einmalig deine letzten gesendeten Mails. Er
+  merkt sich Du/Sie, Anrede, Gruß, Signatur und die Menschen, mit denen du viel schreibst. Ab dann
+  klingen Mails von Theo wie von dir.
+- **WhatsApp-Ton:** Theo lernt aus dem, was du ihm diktierst („schreib Jenny, Maus, bin gleich
+  da“), und aus deinen Korrekturen („nee, schreib ihr immer mit Herz“). Pro Person entsteht ein
+  Eintrag „Schreibstil mit …“, den er immer weiter verfeinert.
+- **Gedächtnis:** Alles steht in der Theo-App unter *Gedächtnis*: Regeln, Menschen, Fakten,
+  Gewohnheiten und der Verbrauch, z. B. „Toilettenpapier hält bei euch ca. 21 Tage“.
 
-Theo liest sich einmal die letzten Nachrichten an und merkt sich, wie du schreibst: Kosenamen,
-Emojis, Länge, kleine oder große Buchstaben, typische Sätze. Der Chat selbst wird nicht gespeichert.
-Alles Weitere lernt er nebenbei, wenn du ihn korrigierst.
+Deine WhatsApp-Chats selbst kann Theo nicht mitlesen. Das ginge nur über einen inoffiziellen
+„Verknüpftes Gerät“-Zugang. Dafür kann WhatsApp deine Nummer sperren, deshalb ist das bewusst
+nicht eingebaut.
 
 ## Ohne „Hey Siri“
 
@@ -201,7 +201,7 @@ Haiku ist das aber fast nichts:
 | Websuche (nur wenn nötig) | ca. 1 Cent pro Suche. Mit `ASSISTENT_WEBSUCHE=0` abschalten. |
 | Wetter, Orte, ÖPNV, Fahrzeit | kostenlos (Open-Meteo, OpenStreetMap, transport.rest) |
 | Server bei Render | kostenlos (siehe unten) |
-| Stimme | Google Chirp 3 HD gratis (mit Bremse), Edge gratis |
+| Stimme | gratis und unbegrenzt (iPhone- oder Edge-Stimme) |
 | WhatsApp, Push (ntfy), Google, cron-job.org | kostenlos |
 
 Wenn dir Theo mal zu einfach gestrickt ist, stell auf `ASSISTENT_MODELL=claude-sonnet-5-5`. Der ist
@@ -284,7 +284,7 @@ Aktionen der Reihe nach hinzufügen:
 | 12 | → **Inhalte von URL abrufen** | URL = *Wörterbuchwert* |
 | 13 | → **Ton abspielen** | *Inhalte von URL* |
 | 14 | **Sonst** | |
-| 15 | → **Wörterbuchwert abrufen** + **Ergebnis anzeigen** | Schlüssel `antwort` (Siri liest vor) |
+| 15 | → **Wörterbuchwert abrufen** `antwort` → **Text sprechen** | Stimme: deine Premium- oder Siri-Stimme (siehe „Die Stimme“) |
 | 16 | **Ende Wenn** | |
 | 17 | **Wörterbuchwert abrufen** | Schlüssel `weiter` aus *Inhalte von URL* |
 | 18 | **Wenn** *Wörterbuchwert* **ist** `ja` → **Kurzbefehl ausführen** *Theo* | so wird es ein Gespräch |
@@ -464,6 +464,6 @@ Aufbau:
 - `planer.py`: Erinnerungen, Nachkäufe, Verbrauch,
 - `ablage.py`: unsichtbarer Speicher in Google Drive,
 - `webpush.py`: Mitteilungen der Theo-App (Web Push, selbst verschlüsselt),
-- `stil.py`: Schreibstil aus einem WhatsApp-Export lernen,
+- `stil.py`: Schreibstil aus einem WhatsApp-Export (optional, über die API),
 - `gedaechtnis.py`: was Theo sich merkt,
 - `kanaele.py`: WhatsApp und Push.

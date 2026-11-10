@@ -161,7 +161,7 @@ def test_app_seite_und_heute(tmp_path):
     app, _ = _app(FakeClaude([]), tmp_path)
     with TestClient(app) as c:
         seite = c.get("/app", params={"key": TOKEN}).text
-        assert "Theo weiß" in seite and "Geplant" in seite and "Sag Theo, was zu tun ist" in seite
+        assert "Gedächtnis" in seite and "Geplant" in seite and "Schreib Theo" in seite
         c.post("/api/listen", params={"key": TOKEN}, json={"laden": "Rewe", "artikel": ["Feta"]})
         h = c.get("/api/heute", params={"key": TOKEN}).json()
     assert h["listen"] == {"Einkauf Rewe": ["Feta"]} and h["termine"] is None and h["geplant"] == []
@@ -200,3 +200,50 @@ async def test_drive_ablage():
     erstellt = [a for a in aufrufe if a.method == "POST" and "upload" in str(a.url)][0]
     assert b'"parents": ["appDataFolder"]' in erstellt.content and b"theo-planer.json" in erstellt.content
     assert any(a.method == "PATCH" for a in aufrufe)
+
+
+def test_theo_lernt_mailstil_von_selbst_genau_einmal(tmp_path):
+    import base64 as b64
+
+    def b64u(t):
+        return b64.urlsafe_b64encode(t.encode()).decode().rstrip("=")
+
+    netz = FakeNetz()
+    original = netz.__call__
+    mails = {f"m{i}": f"Hi Thomas,\n\npasst für mich, Dienstag 10 Uhr.\n\nViele Grüße\nMarcos\n\nAm 3.11. schrieb Thomas:\n> alt" for i in range(5)}
+
+    def handler(request):
+        url = str(request.url)
+        if "gmail" in url and url.split("?")[0].endswith("/messages") and request.method == "GET":
+            netz.aufrufe.append(request)
+            return httpx.Response(200, json={"messages": [{"id": k} for k in mails]})
+        if "gmail" in url and "/messages/m" in url:
+            mid = url.split("/messages/")[1].split("?")[0]
+            return httpx.Response(200, json={"payload": {"mimeType": "text/plain", "headers": [
+                {"name": "To", "value": "thomas@firma.de"}, {"name": "Subject", "value": "Termin"}],
+                "body": {"data": b64u(mails[mid])}}, "labelIds": ["SENT"]})
+        return original(request)
+
+    claude = FakeClaude([])
+    claude.lernen = {"stil": "Duzt Kollegen, „Hi <Name>,“, endet mit „Viele Grüße\\nMarcos“, kurz.", "menschen": ["Thomas – Kollege"]}
+    s = Settings(anthropic_api_key="x", token=TOKEN, nutzername="Marcos", daten_ordner=str(tmp_path), stimme="aus",
+                 google_client_id="c", google_client_secret="s", google_refresh_token="r", gmail_aktiv=True)
+    app = create_app(s, client=claude, http_transport=httpx.MockTransport(handler))
+    with TestClient(app) as c:
+        c.get("/")
+        assert _warte(lambda: len(claude.lern_anfragen) == 1)
+        c.get("/")
+        time.sleep(0.3)
+        assert len(claude.lern_anfragen) == 1  # nur einmal
+    gesendet = claude.lern_anfragen[0]["messages"][0]["content"]
+    assert "Viele Grüße\nMarcos" in gesendet and "> alt" not in gesendet  # Zitat abgeschnitten
+    suche = [a for a in netz.aufrufe if a.url.path.endswith("/messages")][0]
+    assert "in:sent" in suche.url.params["q"]
+
+
+def test_gedaechtnis_zeigt_auch_neuen_verbrauch(tmp_path):
+    (tmp_path / "verbrauch.json").write_text(json.dumps({"artikel": {"kaffe": {"name": "Kaffee", "leer": ["2026-11-01"]}}}))
+    app, _ = _app(FakeClaude([]), tmp_path)
+    with TestClient(app) as c:
+        v = c.get("/api/gedaechtnis", params={"key": TOKEN}).json()["verbrauch"]
+    assert v == [{"artikel": "Kaffee", "zuletzt_leer": "2026-11-01", "mal_leer": 1}]

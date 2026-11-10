@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Protocol
 
 from .google import GoogleClient
+
+log = logging.getLogger("assistent.ablage")
 
 DRIVE = "https://www.googleapis.com/drive/v3/files"
 DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
@@ -107,5 +110,9 @@ class Speicherstand:
         return self._daten
 
     async def schreiben(self) -> None:
+        """Speichert zurück. Klappt das nicht (z. B. Google kurz weg), läuft Theo aus dem Arbeitsspeicher weiter."""
         if self._daten is not None:
-            await self.ablage.speichern(self.name, self._daten)
+            try:
+                await self.ablage.speichern(self.name, self._daten)
+            except Exception as e:
+                log.warning("Konnte %s nicht speichern: %s", self.name, e)

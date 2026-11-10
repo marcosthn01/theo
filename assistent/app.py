@@ -38,7 +38,7 @@ from .einkauf import DateiListen, Einkauf, GoogleListen
 from .gedaechtnis import DateiGedaechtnis, GoogleGedaechtnis
 from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
-from .lernen import Lerner, art_von
+from .lernen import Lerner, art_von, mailstil_lernen
 from .planer import Planer, Verbrauch
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
@@ -91,6 +91,7 @@ class Dienste:
     stimme: Stimme | None = None
     webpush: WebPush | None = None
     lern_client: anthropic.AsyncAnthropic | None = None
+    kennenlernen: Speicherstand | None = None
     _plan_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hintergrund: set = field(default_factory=set)
     gesehen: deque = field(default_factory=lambda: deque(maxlen=500))
@@ -133,9 +134,27 @@ class Dienste:
                     log.exception("Geplanter Eintrag fehlgeschlagen")
             return len(faellig)
 
+    async def selbst_kennenlernen(self) -> None:
+        """Einmalig pro Person und ohne Zutun: Mail-Stil und wichtige Menschen aus den gesendeten Mails lernen."""
+        if not (self.kennenlernen and self.s.lernen and self.lern_client):
+            return
+        erledigt = await self.kennenlernen.lesen()
+        for p in self.personen.values():
+            w = p.assistent.werkzeuge
+            gmail = next((x for x in w.postfaecher.values() if isinstance(x, GmailPostfach)), None)
+            if not gmail or not w.gedaechtnis or erledigt.get(p.nutzer.id):
+                continue
+            erledigt[p.nutzer.id] = datetime.now().isoformat(timespec="minutes")
+            await self.kennenlernen.schreiben()
+            try:
+                neu = await mailstil_lernen(self.lern_client, self.s.lern_modell, gmail, w.gedaechtnis, p.nutzer.name)
+                log.info("Kennengelernt (%s): %d Einträge aus gesendeten Mails", p.nutzer.id, len(neu))
+            except Exception:
+                log.exception("Kennenlernen fehlgeschlagen")
+
     async def vorwaermen(self) -> None:
         """Hält Listen, Gedächtnis und Google-Anmeldung warm, damit die erste Frage sofort geht."""
-        aufgaben = [self.einkauf.vorwaermen(), self.plaene_ausfuehren()]
+        aufgaben = [self.einkauf.vorwaermen(), self.plaene_ausfuehren(), self.selbst_kennenlernen()]
         for p in self.personen.values():
             w = p.assistent.werkzeuge
             if w.gedaechtnis:
@@ -240,7 +259,7 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
                              "edge": s.edge_stimme},
                     zaehler=Speicherstand(ablage, "stimme"))
     return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme,
-                   webpush=webpush, lern_client=client)
+                   webpush=webpush, lern_client=client, kennenlernen=Speicherstand(ablage, "kennenlernen"))
 
 
 def _basis(s: Settings, request: Request) -> str:
@@ -622,7 +641,7 @@ def create_app(
         for e in (await w.gedaechtnis.alle() if w.gedaechtnis else []):
             art, text = art_von(e["text"])
             eintraege.append({"id": e["id"], "art": art, "text": text})
-        verbrauch = await w.verbrauch.uebersicht() if w.verbrauch else []
+        verbrauch = await w.verbrauch.alle() if w.verbrauch else []
         return {"eintraege": eintraege, "verbrauch": verbrauch}
 
     @app.delete("/api/gedaechtnis/{eid}")
