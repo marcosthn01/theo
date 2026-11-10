@@ -67,6 +67,7 @@ class WebPush:
         self.http = http
         self.absender_url = absender_url or "https://github.com/marcosthn01"
         self._schluessel: ec.EllipticCurvePrivateKey | None = None
+        self.letzter_fehler = ""
 
     async def _daten(self) -> dict:
         daten = await self.stand.lesen()
@@ -109,7 +110,9 @@ class WebPush:
         """Schickt an alle Geräte der Person. True, wenn mindestens eins angenommen hat."""
         daten = await self._daten()
         abos = daten.get("abos", {}).get(person, [])
+        self.letzter_fehler = ""
         if not abos:
+            self.letzter_fehler = "kein Gerät angemeldet"
             return False
         nutzlast = json.dumps({"titel": titel, "text": text, "url": url}, ensure_ascii=False).encode()
         oeffentlich = b64u(_roh(self._schluessel.public_key()))
@@ -126,13 +129,16 @@ class WebPush:
                 )
             except httpx.HTTPError as e:
                 log.warning("Web Push nicht zugestellt: %s", e)
+                self.letzter_fehler = f"{type(e).__name__}: {e}"
                 continue
             if r.status_code in (404, 410):
                 kaputt.append(abo["endpoint"])  # Gerät hat das Abo beendet
+                self.letzter_fehler = f"{r.status_code}: Gerät hat sich abgemeldet"
             elif r.status_code < 300:
                 ok = True
             else:
                 log.warning("Web Push abgelehnt: %s %s", r.status_code, r.text[:200])
+                self.letzter_fehler = f"{r.status_code}: {r.text[:200]}"
         if kaputt:
             abos[:] = [a for a in abos if a["endpoint"] not in kaputt]
             await self.stand.schreiben()

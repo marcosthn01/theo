@@ -543,6 +543,13 @@ def create_app(
                 angemeldet = False
             zeilen.append("• Mitteilungen: " + ("iPhone angemeldet" if angemeldet else
                                                "kein Gerät angemeldet → Theo-App öffnen, „Mitteilungen erlauben“"))
+            if angemeldet:
+                try:
+                    zugestellt = await d.webpush.senden(p.nutzer.id, s.name, "Test vom Selbsttest ✓", "")
+                except Exception as fehler:  # noqa: BLE001
+                    zugestellt, d.webpush.letzter_fehler = False, f"{type(fehler).__name__}: {fehler}"
+                zeilen.append("  ✓ Test-Mitteilung verschickt" if zugestellt else
+                              f"  ✗ Test-Mitteilung abgelehnt: {d.webpush.letzter_fehler}")
         start = time.monotonic()
         try:
             await d.lern_client.messages.create(
