@@ -579,6 +579,17 @@ def create_app(
             f'<p><a href="/einrichten?key={k}" style="display:block;text-align:center;padding:12px;color:#2f6b4f">'
             'Einrichtungsseite</a></p></body>')
 
+    @app.get("/datenschutz", response_class=HTMLResponse)
+    async def datenschutz() -> str:
+        """Für Googles Anmeldeseite (App „In Produktion“) nötig."""
+        return seiten._seite(s.name, f"""<h1>Datenschutz</h1><div class="karte">
+<p>{s.name} ist ein privater Assistent für einen kleinen Haushalt und wird nicht öffentlich angeboten.</p>
+<p>Mit deiner Zustimmung liest und schreibt {s.name} deinen Google-Kalender, deine Aufgaben, Kontakte und Mails
+sowie eigene Einstellungen in einem versteckten Drive-Ordner – nur, um deine Anfragen zu erledigen.</p>
+<p>Die Daten werden nicht verkauft, nicht für Werbung genutzt und nicht an Dritte weitergegeben, außer an die
+KI (Anthropic Claude), die deine Anfrage beantwortet. Du kannst den Zugriff jederzeit unter
+myaccount.google.com/permissions widerrufen.</p></div>""")
+
     @app.get("/audio/{aid}.mp3")
     async def audio(aid: str, request: Request) -> Response:
         d: Dienste = request.app.state.d
