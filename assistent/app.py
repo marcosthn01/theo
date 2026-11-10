@@ -528,7 +528,8 @@ def create_app(
         if not key:
             zeilen.append("✗ ANTHROPIC_API_KEY fehlt bei Render (Environment).")
         else:
-            zeilen.append(f"• Schlüssel: beginnt mit {key[:7]}…, {len(key)} Zeichen")
+            # So zeigt ihn auch die Console – zum Vergleichen, welcher Schlüssel wirklich eingetragen ist.
+            zeilen.append(f"• Schlüssel: {key[:14]}...{key[-2:]} ({len(key)} Zeichen)")
             if not key.startswith("sk-ant-"):
                 zeilen.append("  ✗ Ein Claude-Schlüssel beginnt mit „sk-ant-“. Falscher Schlüssel eingetragen?")
             if roh and roh.strip() != key:
@@ -549,6 +550,18 @@ def create_app(
             }
             zeilen.append(f"✗ Claude sagt Fehler {e.status_code}: {getattr(e, 'message', str(e))[:300]}")
             zeilen.append("  → " + tipps.get(e.status_code, "Gleich nochmal probieren."))
+            if e.status_code == 401 and key:
+                zeilen.append("")
+                zeilen.append(f"Gegenprobe (SDK {anthropic.__version__}):")
+                async with httpx.AsyncClient(timeout=15) as roh_http:
+                    for art, kopf in (("Authorization: Bearer", {"authorization": f"Bearer {key}"}),
+                                      ("x-api-key", {"x-api-key": key})):
+                        try:
+                            r = await roh_http.get("https://api.anthropic.com/v1/models", headers={
+                                **kopf, "anthropic-version": "2023-06-01"})
+                            zeilen.append(f"  {art}: {r.status_code} {r.text[:160]}")
+                        except Exception as fehler:  # noqa: BLE001
+                            zeilen.append(f"  {art}: {type(fehler).__name__}")
         except anthropic.APIConnectionError as e:
             ursache = e.__cause__ or e
             zeilen.append(f"✗ Keine Verbindung: {type(ursache).__name__}: {str(ursache)[:300]}")
