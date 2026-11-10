@@ -280,7 +280,7 @@ Aktionen der Reihe nach hinzufügen:
 | 13 | **Sonst** → **Wörterbuchwert abrufen** `antwort` → **Text sprechen** | nur falls die Stimme mal fehlt |
 | 14 | **Ende Wenn** | |
 | 15 | **Wörterbuchwert abrufen** | `weiter` aus *Inhalte von URL* |
-| 16 | **Wenn** *Wörterbuchwert* **ist** `ja` → **Kurzbefehl ausführen** *Theo* → **Ende Wenn** | so wird es ein Gespräch |
+| 16 | **Wenn** *Wörterbuchwert* **hat beliebigen Wert** → **Kurzbefehl ausführen** *Theo* → **Ende Wenn** | so wird es ein Gespräch (Theo schickt `weiter` nur, wenn er weiter zuhören soll) |
 
 Falls „Text diktieren“ bei deinem iOS per Siri nicht zuhört, nimm stattdessen **Nach Eingabe fragen**
 (Frage leer lassen oder „Ja?“).

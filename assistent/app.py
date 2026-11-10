@@ -390,14 +390,16 @@ def create_app(
                 if mp3:
                     audio = f"{_basis(s, request)}/audio/{d.stimme.ablegen(mp3)}.mp3"
             aktion = aktion or {}
-            return JSONResponse({
+            daten_aus = {
                 "antwort": antwort,
                 "audio": audio,
-                "weiter": "ja" if weiter else "nein",
+                "weiter": "ja" if weiter else "",
                 "nachricht_an": aktion.get("nachricht_an", ""),
                 "nachricht_text": aktion.get("nachricht_text", ""),
                 "nachricht_app": aktion.get("nachricht_app", ""),
-            })
+            }
+            # Leere Felder ganz weglassen: Im Kurzbefehl prüft man dann einfach „hat einen beliebigen Wert“.
+            return JSONResponse({k: v for k, v in daten_aus.items() if v})
 
         if not text:
             return await antworten("Okay." if als_json else "Ja? Ich hab dich nicht verstanden.")

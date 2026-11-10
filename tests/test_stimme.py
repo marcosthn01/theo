@@ -48,7 +48,7 @@ def test_whatsapp_an_schatz_mit_stimme(tmp_path):
         assert r["antwort"] == "Geht raus an Schatz."
         assert r["nachricht_an"] == "Schatz" and r["nachricht_app"] == "WhatsApp"
         assert r["nachricht_text"].startswith("Hey Schatz")
-        assert r["weiter"] == "nein"
+        assert "weiter" not in r
         assert r["audio"].startswith("https://theo.example/audio/")
         mp3 = c.get(r["audio"].replace("https://theo.example", ""))
         assert mp3.headers["content-type"] == "audio/mpeg" and mp3.content == b"ID3-mp3:Geht raus an Schatz."
@@ -73,9 +73,9 @@ def test_gespraechsmodus_und_abschied(tmp_path):
     app, _ = _app(claude, tmp_path, stimme="aus")
     with TestClient(app) as c:
         r = _json_frage(c, "Wie wird das Wetter?").json()
-        assert r["weiter"] == "ja" and r["audio"] == "" and r["nachricht_an"] == ""
+        assert r["weiter"] == "ja" and "audio" not in r and "nachricht_an" not in r
         r = _json_frage(c, "Danke!").json()
-        assert r["antwort"] == "Gerne!" and r["weiter"] == "nein"
+        assert r == {"antwort": "Gerne!"}
     assert len(claude.anfragen) == 1  # „Danke“ kostet keine KI-Anfrage
 
 
@@ -83,7 +83,7 @@ def test_ohne_gespraechsmodus_nur_bei_rueckfrage_weiter(tmp_path):
     claude = FakeClaude([antwort(text("Erledigt.")), antwort(text("Welche Liste?"))])
     app, _ = _app(claude, tmp_path, stimme="aus", gespraechsmodus=False)
     with TestClient(app) as c:
-        assert _json_frage(c, "Trag Brot ein").json()["weiter"] == "nein"
+        assert "weiter" not in _json_frage(c, "Trag Brot ein").json()
         assert _json_frage(c, "Setz das drauf").json()["weiter"] == "ja"
 
 
@@ -195,7 +195,7 @@ def test_geraetestimme_spart_die_audiodatei(tmp_path):
             r = c.post("/frage", params={"key": TOKEN, "format": "json", "stimme": "geraet"}, json={"text": "Brot fehlt"}).json()
         finally:
             FakeStimme._edge = original
-    assert r["antwort"] == "Steht drauf." and r["audio"] == "" and aufrufe == []
+    assert r["antwort"] == "Steht drauf." and "audio" not in r and aufrufe == []
 
 
 def test_bei_fehler_kein_weiterzuhoeren(tmp_path):
@@ -208,7 +208,7 @@ def test_bei_fehler_kein_weiterzuhoeren(tmp_path):
     app, _ = _app(SimpleNamespace(messages=SimpleNamespace(create=kaputt), beta=None), tmp_path, stimme="aus")
     with TestClient(app) as c:
         r = _json_frage(c, "Was steht heute an?").json()
-    assert r["antwort"].startswith("Ich erreiche Claude") and r["weiter"] == "nein" and r["nachricht_an"] == ""
+    assert r["antwort"].startswith("Ich erreiche Claude") and set(r) == {"antwort"}
 
 
 def test_uebersicht_zeigt_stimmen_verbrauch(tmp_path):
