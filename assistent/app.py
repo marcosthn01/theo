@@ -810,7 +810,17 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
         })
         refresh = r.json().get("refresh_token") if r.status_code == 200 else None
         if not refresh:
-            return HTMLResponse(seiten.fehler(f"Google hat keinen Zugang geliefert ({r.status_code}). Nochmal versuchen."), 400)
+            try:
+                grund = r.json()
+            except ValueError:
+                grund = {}
+            text = f"Google hat keinen Zugang geliefert ({r.status_code}: {grund.get('error', '?')} – {grund.get('error_description', '')})."
+            if grund.get("error") in ("invalid_client", "unauthorized_client"):
+                sec, cid = s.google_client_secret, s.google_client_id
+                text += (f" Bei Render eingetragen: GOOGLE_CLIENT_ID endet auf …{cid[-30:]}, GOOGLE_CLIENT_SECRET "
+                         f"beginnt mit {sec[:7]} und endet auf …{sec[-4:]} ({len(sec)} Zeichen, richtig wären 35). "
+                         "Vergleich das mit Google Cloud → Clients → Theo.")
+            return HTMLResponse(seiten.fehler(text), 400)
         n = d.personen[pid].nutzer
         variable = "GOOGLE_REFRESH_TOKEN" if n.hauptnutzer else f"{n.id.upper()}_GOOGLE_REFRESH_TOKEN"
         return seiten.google_fertig(assistent=s.name, person=n.name, variable=variable, wert=refresh,

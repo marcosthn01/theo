@@ -116,9 +116,9 @@ class Settings:
     puls_passwort: str = field(default_factory=lambda: _env("PULS_PASSWORT"))
 
     # Google (Kalender, Gmail, Aufgaben, Kontakte)
-    google_client_id: str = field(default_factory=lambda: _env("GOOGLE_CLIENT_ID"))
-    google_client_secret: str = field(default_factory=lambda: _env("GOOGLE_CLIENT_SECRET"))
-    google_refresh_token: str = field(default_factory=lambda: _env("GOOGLE_REFRESH_TOKEN"))
+    google_client_id: str = field(default_factory=lambda: _schluessel("GOOGLE_CLIENT_ID"))
+    google_client_secret: str = field(default_factory=lambda: _schluessel("GOOGLE_CLIENT_SECRET"))
+    google_refresh_token: str = field(default_factory=lambda: _schluessel("GOOGLE_REFRESH_TOKEN"))
     gmail_aktiv: bool = field(default_factory=lambda: _flag("GMAIL_AKTIV", True))
 
     # Yahoo / beliebiges IMAP-Postfach
@@ -196,7 +196,7 @@ class Settings:
                     name=name,
                     # Schlüssel wird aus ASSISTENT_TOKEN abgeleitet – keine weitere Einstellung nötig.
                     token=_env(p + "TOKEN") or _ableiten(self.token, "nutzer:" + nid),
-                    google_refresh_token=_env(p + "GOOGLE_REFRESH_TOKEN"),
+                    google_refresh_token=_schluessel(p + "GOOGLE_REFRESH_TOKEN"),
                     imap=imap,
                     ntfy_topic=self.ntfy_fuer(nid, _env(p + "NTFY_TOPIC")),
                     whatsapp_nummer=_env(p + "WHATSAPP_NUMMER"),
