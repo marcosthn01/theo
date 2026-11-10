@@ -1,4 +1,13 @@
-"""Der Webserver: Siri/Garmin rufen /frage auf, WhatsApp (Meta-Brille) ruft /whatsapp auf."""
+"""Der Webserver.
+
+- /frage        Siri, Garmin, alles mit Text rein → Sprechtext raus
+- /auftrag      feste Aufträge (Morgen-Briefing …) im Hintergrund, Ergebnis per Push
+- /whatsapp     Webhook für die WhatsApp Cloud API (Meta-Brille)
+- /einrichten   persönliche Einrichtungsseite (den Link bekommt jede Person)
+- /verwaltung   Übersicht für den Hauptnutzer mit allen Einrichtungs-Links
+- /listen       gemeinsame Einkaufslisten zum Abhaken im Laden
+- /google/…     Google-Konto verbinden, direkt im Browser
+"""
 
 from __future__ import annotations
 
@@ -6,37 +15,86 @@ import asyncio
 import hmac
 import json
 import logging
+import secrets
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from urllib.parse import urlencode
 
 import anthropic
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
+from . import seiten
 from .agent import Assistent
-from .config import Settings
+from .config import Nutzer, Settings, nur_ziffern
 from .einkauf import DateiListen, Einkauf, GoogleListen
 from .gedaechtnis import DateiGedaechtnis, GoogleGedaechtnis
 from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
+from .puls import Puls
 from .tools import Werkzeuge
 from .unterwegs import Unterwegs
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("assistent")
 
+GOOGLE_SCOPES = [
+    "https://www.googleapis.com/auth/calendar",
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/tasks",
+    "https://www.googleapis.com/auth/contacts.readonly",
+    "https://www.googleapis.com/auth/contacts.other.readonly",
+]
+
+VORLAGEN = {
+    "briefing": (
+        "Mach mir mein Morgen-Briefing als kurzen Text zum Lesen: Wetter heute, meine heutigen Termine, "
+        "Recovery und Training aus Puls (falls eingerichtet), wichtige ungelesene Mails der letzten 24 Stunden "
+        "(Werbung weglassen), fällige To-dos und was auf den Einkaufslisten steht. Höchstens 8 kurze Sätze."
+    ),
+    "abend": (
+        "Kurzer Ausblick auf morgen: Termine (mit wann ich los muss, falls ein Ort dabei ist), Wetter, "
+        "und ob ich an etwas denken muss. Höchstens 5 Sätze."
+    ),
+}
+
+
+@dataclass
+class Person:
+    nutzer: Nutzer
+    assistent: Assistent
+    ntfy: Ntfy | None
+    google_verbunden: bool
+
 
 @dataclass
 class Dienste:
     s: Settings
-    assistent: Assistent
+    personen: dict[str, Person]
     whatsapp: WhatsApp | None
-    ntfy: Ntfy | None
+    einkauf: Einkauf
     hintergrund: set = field(default_factory=set)
     gesehen: deque = field(default_factory=lambda: deque(maxlen=500))
+
+    @property
+    def haupt(self) -> Person:
+        return next(iter(self.personen.values()))
+
+    def fuer_token(self, token: str) -> Person | None:
+        if not token:
+            return None
+        treffer = None
+        for p in self.personen.values():  # alle vergleichen, damit die Laufzeit nichts verrät
+            if p.nutzer.token and hmac.compare_digest(token.encode(), p.nutzer.token.encode()):
+                treffer = p
+        return treffer
+
+    def fuer_nummer(self, nummer: str) -> Person | None:
+        z = nur_ziffern(nummer)
+        return next((p for p in self.personen.values() if z and nur_ziffern(p.nutzer.whatsapp_nummer) == z), None)
 
     def im_hintergrund(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
@@ -44,69 +102,100 @@ class Dienste:
         task.add_done_callback(self.hintergrund.discard)
         return task
 
-    async def nachschicken(self, text: str) -> bool:
-        """Antwort, die für Siri zu lange gedauert hat, aufs Handy schicken."""
-        if self.ntfy and await self.ntfy.senden(text):
+    async def nachschicken(self, person: Person, text: str) -> bool:
+        """Antwort aufs Handy der Person: erst Push, sonst WhatsApp."""
+        if person.ntfy and await person.ntfy.senden(text):
             return True
-        if self.whatsapp and await self.whatsapp.senden(text):
-            return True
+        if self.whatsapp and person.nutzer.whatsapp_nummer:
+            return await self.whatsapp.senden(text, person.nutzer.whatsapp_nummer)
         return False
 
 
 def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAnthropic | None = None) -> Dienste:
-    kalender = aufgaben = kontakte = None
-    postfaecher = []
-    if s.google_aktiv:
-        google = GoogleClient(s.google_client_id, s.google_client_secret, s.google_refresh_token, http)
-        kalender = Kalender(google, s.zeitzone)
-        aufgaben = Aufgaben(google)
-        kontakte = Kontakte(google)
-        if s.gmail_aktiv:
-            postfaecher.append(GmailPostfach(google))
-    if s.imap_konto:
-        postfaecher.append(ImapPostfach(s.imap_konto))
-    gedaechtnis = GoogleGedaechtnis(aufgaben, f"{s.name} – Gedächtnis") if aufgaben else DateiGedaechtnis(s.daten_ordner)
-    ntfy = Ntfy(s, http) if s.ntfy_topic else None
-    whatsapp = WhatsApp(s, http) if s.whatsapp_aktiv else None
-
-    async def aufs_handy(text: str) -> bool:
-        if ntfy and await ntfy.senden(text):
-            return True
-        return bool(whatsapp and await whatsapp.senden(text))
-
-    einkauf = Einkauf(GoogleListen(aufgaben) if aufgaben else DateiListen(s.daten_ordner))
-    werkzeuge = Werkzeuge(
-        kalender=kalender,
-        postfaecher=postfaecher,
-        aufgaben=aufgaben,
-        kontakte=kontakte,
-        gedaechtnis=gedaechtnis,
-        unterwegs=Unterwegs(http, stadt=s.stadt, zuhause=s.zuhause, zeitzone=s.zeitzone, oepnv_api=s.oepnv_api),
-        push_spaeter=(lambda text, um: ntfy.senden(f"⏰ {text}", um)) if ntfy else None,
-        einkauf=einkauf,
-        aufs_handy=aufs_handy if (ntfy or whatsapp) else None,
-        websuche=s.websuche,
-        stadt=s.stadt,
-        zeitzone=s.zeitzone,
-    )
     client = client or anthropic.AsyncAnthropic(api_key=s.anthropic_api_key or None, timeout=90, max_retries=2)
-    assistent = Assistent(
-        client,
-        werkzeuge,
-        model=s.model,
-        name=s.name,
-        effort=s.effort,
-        schnell=s.schnell,
-        zeitzone=s.zeitzone,
-        nutzername=s.nutzername,
-        gespraech_minuten=s.gespraech_minuten,
-    )
-    return Dienste(
-        s=s,
-        assistent=assistent,
-        whatsapp=whatsapp,
-        ntfy=ntfy,
-    )
+    unterwegs_basis = dict(stadt=s.stadt, zeitzone=s.zeitzone, oepnv_api=s.oepnv_api)
+    whatsapp = WhatsApp(s, http) if s.whatsapp_aktiv else None
+    alle = s.nutzer()
+
+    # Gemeinsame Einkaufslisten: im Google Tasks des Hauptnutzers, sonst in einer Datei.
+    haupt_aufgaben = None
+    if s.google_app and alle[0].google_refresh_token:
+        haupt_aufgaben = Aufgaben(GoogleClient(s.google_client_id, s.google_client_secret, alle[0].google_refresh_token, http))
+    einkauf = Einkauf(GoogleListen(haupt_aufgaben) if haupt_aufgaben else DateiListen(s.daten_ordner))
+
+    personen: dict[str, Person] = {}
+    for n in alle:
+        kalender = aufgaben = kontakte = None
+        postfaecher = []
+        google_ok = bool(s.google_app and n.google_refresh_token)
+        if google_ok:
+            google = GoogleClient(s.google_client_id, s.google_client_secret, n.google_refresh_token, http)
+            kalender, kontakte = Kalender(google, s.zeitzone), Kontakte(google)
+            aufgaben = haupt_aufgaben if n.hauptnutzer and haupt_aufgaben else Aufgaben(google)
+            if s.gmail_aktiv:
+                postfaecher.append(GmailPostfach(google))
+        if n.imap:
+            postfaecher.append(ImapPostfach(n.imap))
+        ordner = s.daten_ordner if n.hauptnutzer else f"{s.daten_ordner}/{n.id}"
+        gedaechtnis = GoogleGedaechtnis(aufgaben, f"{s.name} – Gedächtnis") if aufgaben else DateiGedaechtnis(ordner)
+        ntfy = Ntfy(s.ntfy_server, n.ntfy_topic, s.name, http) if n.ntfy_topic else None
+
+        async def aufs_handy(text: str, _ntfy=ntfy, _nummer=n.whatsapp_nummer) -> bool:
+            if _ntfy and await _ntfy.senden(text):
+                return True
+            return bool(whatsapp and _nummer and await whatsapp.senden(text, _nummer))
+
+        werkzeuge = Werkzeuge(
+            kalender=kalender,
+            postfaecher=postfaecher,
+            aufgaben=aufgaben,
+            kontakte=kontakte,
+            gedaechtnis=gedaechtnis,
+            unterwegs=Unterwegs(http, zuhause=n.zuhause, **unterwegs_basis),
+            push_spaeter=(lambda text, um, _ntfy=ntfy: _ntfy.senden(f"⏰ {text}", um)) if ntfy else None,
+            einkauf=einkauf,
+            aufs_handy=aufs_handy if (ntfy or (whatsapp and n.whatsapp_nummer)) else None,
+            puls=Puls(http, n.puls_url, n.puls_passwort) if n.puls_url and n.puls_passwort else None,
+            websuche=s.websuche,
+            stadt=s.stadt,
+            zeitzone=s.zeitzone,
+        )
+        andere = [x.name for x in alle if x is not n and x.name]
+        assistent = Assistent(
+            client, werkzeuge, model=s.model, name=s.name, effort=s.effort, schnell=s.schnell,
+            zeitzone=s.zeitzone, nutzername=n.name, mitbewohner=andere, gespraech_minuten=s.gespraech_minuten,
+        )
+        personen[n.id] = Person(n, assistent, ntfy, google_ok)
+    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf)
+
+
+def _basis(s: Settings, request: Request) -> str:
+    if s.adresse:
+        return s.adresse.rstrip("/")
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
+    return f"{proto}://{host}"
+
+
+def _sig(s: Settings, text: str) -> str:
+    return hmac.new(s.token.encode(), text.encode(), "sha256").hexdigest()[:32]
+
+
+async def _text_aus(request: Request) -> tuple[str, dict]:
+    text = request.query_params.get("text", "")
+    daten: dict = {}
+    if request.method == "POST" and not text:
+        roh = await request.body()
+        try:
+            geparst = json.loads(roh) if roh else {}
+            if isinstance(geparst, dict):
+                daten = geparst
+                text = str(geparst.get("text", ""))
+            elif isinstance(geparst, str):
+                text = geparst
+        except ValueError:
+            text = roh.decode("utf-8", "replace")
+    return text.strip(), daten
 
 
 def create_app(
@@ -119,22 +208,23 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with httpx.AsyncClient(timeout=25, transport=http_transport) as http:
+            app.state.http = http
             app.state.d = baue_dienste(s, http, client)
             d: Dienste = app.state.d
-            log.info(
-                "%s bereit – Modell %s, Google %s, Postfächer %s, WhatsApp %s, Push %s",
-                s.name,
-                s.model,
-                "ja" if s.google_aktiv else "nein",
-                ", ".join(d.assistent.werkzeuge.postfaecher) or "keine",
-                "ja" if d.whatsapp else "nein",
-                "ja" if d.ntfy else "nein",
-            )
+            for p in d.personen.values():
+                w = p.assistent.werkzeuge
+                log.info(
+                    "%s für %s – Google %s, Postfächer %s, Push %s, WhatsApp %s, Puls %s",
+                    s.name, p.nutzer.name or p.nutzer.id, "ja" if p.google_verbunden else "nein",
+                    ", ".join(w.postfaecher) or "keine", "ja" if p.ntfy else "nein",
+                    "ja" if d.whatsapp and p.nutzer.whatsapp_nummer else "nein", "ja" if w.puls else "nein",
+                )
+            log.info("Modell %s", s.model)
             yield
 
     app = FastAPI(title=s.name, lifespan=lifespan, docs_url=None, redoc_url=None)
 
-    def pruefe_token(request: Request) -> None:
+    def person(request: Request) -> Person:
         if not s.token:
             raise HTTPException(500, "ASSISTENT_TOKEN ist nicht gesetzt.")
         auth = request.headers.get("authorization", "")
@@ -143,8 +233,10 @@ def create_app(
             or request.headers.get("x-token", "")
             or request.query_params.get("key", "")
         )
-        if not hmac.compare_digest(geliefert.encode(), s.token.encode()):
+        p = request.app.state.d.fuer_token(geliefert)
+        if p is None:
             raise HTTPException(401, "Falscher Schlüssel.")
+        return p
 
     @app.get("/", response_class=PlainTextResponse)
     async def status() -> str:
@@ -154,74 +246,150 @@ def create_app(
 
     @app.api_route("/frage", methods=["GET", "POST"], response_class=PlainTextResponse)
     async def frage(request: Request) -> PlainTextResponse:
-        pruefe_token(request)
+        p = person(request)
         d: Dienste = request.app.state.d
-        text = request.query_params.get("text", "")
-        kanal = request.query_params.get("kanal", "Siri")
-        standort = request.query_params.get("standort", "")
-        if request.method == "POST" and not text:
-            roh = await request.body()
-            try:
-                daten = json.loads(roh) if roh else {}
-                if isinstance(daten, dict):
-                    text = str(daten.get("text", ""))
-                    kanal = str(daten.get("kanal", kanal))
-                    standort = _standort(daten.get("standort", standort))
-                elif isinstance(daten, str):
-                    text = daten
-            except ValueError:
-                text = roh.decode("utf-8", "replace")
-        text = text.strip()
+        text, daten = await _text_aus(request)
+        kanal = str(daten.get("kanal") or request.query_params.get("kanal", "Siri"))
+        standort = _standort(daten.get("standort", request.query_params.get("standort", "")))
         if not text:
             return PlainTextResponse("Ja? Ich hab dich nicht verstanden.")
 
-        task = d.im_hintergrund(d.assistent.frage(text, kanal, standort))
+        task = d.im_hintergrund(p.assistent.frage(text, kanal, standort))
         try:
-            antwort = await asyncio.wait_for(asyncio.shield(task), timeout=s.siri_budget_s)
-            return PlainTextResponse(antwort)
+            return PlainTextResponse(await asyncio.wait_for(asyncio.shield(task), timeout=s.siri_budget_s))
         except asyncio.TimeoutError:
             async def spaeter() -> None:
-                antwort = await task
-                if not await d.nachschicken(antwort):
+                if not await d.nachschicken(p, await task):
                     log.warning("Konnte verspätete Antwort nirgends hinschicken.")
 
             d.im_hintergrund(spaeter())
-            if d.ntfy or d.whatsapp:
-                hinweis = "Moment, das dauert etwas länger. Ich schick dir die Antwort gleich aufs Handy."
-            else:
-                hinweis = "Das dauert etwas länger. Frag mich gleich nochmal mit: und?"
-            return PlainTextResponse(hinweis)
+            if p.ntfy or (d.whatsapp and p.nutzer.whatsapp_nummer):
+                return PlainTextResponse("Moment, das dauert etwas länger. Ich schick dir die Antwort gleich aufs Handy.")
+            return PlainTextResponse("Das dauert etwas länger. Frag mich gleich nochmal mit: und?")
 
-    # ------------------------------------------------------------------ Feste Aufträge (z. B. per cron-job.org)
+    # ------------------------------------------------------------------ feste Aufträge
 
     @app.api_route("/auftrag", methods=["GET", "POST"], response_class=PlainTextResponse)
     async def auftrag(request: Request) -> PlainTextResponse:
-        """Führt einen Auftrag im Hintergrund aus und schickt das Ergebnis aufs Handy.
-
-        Beispiel für jeden Morgen um 7: GET /auftrag?key=…&text=briefing
-        """
-        pruefe_token(request)
+        """Beispiel für jeden Morgen um 7 (cron-job.org): GET /auftrag?key=…&text=briefing"""
+        p = person(request)
         d: Dienste = request.app.state.d
-        text = request.query_params.get("text", "")
-        if request.method == "POST" and not text:
-            roh = await request.body()
-            try:
-                daten = json.loads(roh) if roh else {}
-                text = str(daten.get("text", "")) if isinstance(daten, dict) else str(daten)
-            except ValueError:
-                text = roh.decode("utf-8", "replace")
-        text = VORLAGEN.get(text.strip().lower(), text).strip()
+        text, _ = await _text_aus(request)
+        text = VORLAGEN.get(text.lower(), text).strip()
         if not text:
             raise HTTPException(400, "text fehlt")
-        if not (d.ntfy or d.whatsapp):
-            raise HTTPException(400, "Für Aufträge NTFY_TOPIC oder WhatsApp einrichten.")
+        if not (p.ntfy or (d.whatsapp and p.nutzer.whatsapp_nummer)):
+            raise HTTPException(400, "Für Aufträge Push (ntfy) oder WhatsApp einrichten.")
 
         async def ausfuehren() -> None:
-            antwort = await d.assistent.frage(text, "Automatischer Auftrag (Antwort kommt als Push)")
-            await d.nachschicken(antwort)
+            await d.nachschicken(p, await p.assistent.frage(text, "Automatischer Auftrag (Antwort kommt als Push)"))
 
         d.im_hintergrund(ausfuehren())
         return PlainTextResponse("Angenommen.", status_code=202)
+
+    # ------------------------------------------------------------------ Seiten
+
+    @app.get("/einrichten", response_class=HTMLResponse)
+    async def einrichten(request: Request) -> str:
+        p = person(request)
+        d: Dienste = request.app.state.d
+        n = p.nutzer
+        return seiten.einrichten(
+            assistent=s.name, person=n.name, token=n.token, basis=_basis(s, request), kurzbefehl_link=s.kurzbefehl_link,
+            ntfy_topic=n.ntfy_topic, ntfy_server=s.ntfy_server, google_moeglich=s.google_app,
+            google_verbunden=p.google_verbunden, whatsapp_nummer_theo=s.wa_anzeige_nummer if d.whatsapp else "",
+            whatsapp_eingerichtet=bool(n.whatsapp_nummer), hauptnutzer=d.haupt.nutzer.name, ist_haupt=n.hauptnutzer,
+        )
+
+    @app.get("/verwaltung", response_class=HTMLResponse)
+    async def verwaltung(request: Request) -> str:
+        p = person(request)
+        if not p.nutzer.hauptnutzer:
+            raise HTTPException(403, "Nur für den Hauptnutzer.")
+        d: Dienste = request.app.state.d
+        liste = []
+        for x in d.personen.values():
+            liste.append({
+                "name": x.nutzer.name, "token": x.nutzer.token, "haupt": x.nutzer.hauptnutzer,
+                "status": [("Google", x.google_verbunden), ("Push", bool(x.ntfy)),
+                           ("WhatsApp", bool(d.whatsapp and x.nutzer.whatsapp_nummer)),
+                           ("Puls", bool(x.assistent.werkzeuge.puls))],
+            })
+        hinweise = []
+        if not s.google_app:
+            hinweise.append("Google: GOOGLE_CLIENT_ID und GOOGLE_CLIENT_SECRET eintragen (siehe Anleitung).")
+        if not s.kurzbefehl_link:
+            hinweise.append("Siri-Kurzbefehl einmal bauen, per iCloud-Link teilen und als ASSISTENT_KURZBEFEHL_LINK "
+                            "eintragen – dann geht die Einrichtung für andere mit einem Tipp.")
+        if len(d.personen) == 1:
+            hinweise.append("Weitere Personen: ASSISTENT_WEITERE_NUTZER=Jenny eintragen.")
+        return seiten.verwaltung(assistent=s.name, basis=_basis(s, request), personen=liste, hinweise=hinweise)
+
+    @app.get("/listen", response_class=HTMLResponse)
+    async def listen_seite(request: Request) -> str:
+        p = person(request)
+        return seiten.listen(assistent=s.name, basis=_basis(s, request), token=p.nutzer.token)
+
+    @app.get("/api/listen")
+    async def api_listen(request: Request) -> dict:
+        person(request)
+        return await request.app.state.d.einkauf.details()
+
+    @app.post("/api/listen")
+    async def api_listen_neu(request: Request) -> dict:
+        person(request)
+        daten = await request.json()
+        artikel = daten.get("artikel") or []
+        if isinstance(artikel, str):
+            artikel = [artikel]
+        return await request.app.state.d.einkauf.hinzufuegen(str(daten.get("laden", "")), [str(a) for a in artikel])
+
+    @app.post("/api/listen/abhaken")
+    async def api_listen_abhaken(request: Request) -> dict:
+        person(request)
+        daten = await request.json()
+        await request.app.state.d.einkauf.abhaken_id(str(daten["liste"]), str(daten["id"]))
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ Google verbinden
+
+    @app.get("/google/verbinden")
+    async def google_verbinden(request: Request):
+        p = person(request)
+        if not s.google_app:
+            return HTMLResponse(seiten.fehler("Google ist noch nicht eingerichtet (GOOGLE_CLIENT_ID/SECRET fehlen)."), 400)
+        nonce = secrets.token_urlsafe(12)
+        state = f"{p.nutzer.id}.{nonce}.{_sig(s, p.nutzer.id + '.' + nonce)}"
+        url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
+            "client_id": s.google_client_id, "redirect_uri": _basis(s, request) + "/google/fertig",
+            "response_type": "code", "scope": " ".join(GOOGLE_SCOPES), "access_type": "offline",
+            "prompt": "consent", "state": state,
+        })
+        return RedirectResponse(url)
+
+    @app.get("/google/fertig", response_class=HTMLResponse)
+    async def google_fertig(request: Request):
+        d: Dienste = request.app.state.d
+        q = request.query_params
+        try:
+            pid, nonce, sig = q.get("state", "").split(".")
+        except ValueError:
+            return HTMLResponse(seiten.fehler("Ungültige Anfrage."), 400)
+        if not hmac.compare_digest(sig, _sig(s, pid + "." + nonce)) or pid not in d.personen:
+            return HTMLResponse(seiten.fehler("Ungültige Anfrage."), 400)
+        if "code" not in q:
+            return HTMLResponse(seiten.fehler(f"Google hat abgebrochen: {q.get('error', 'unbekannt')}"), 400)
+        r = await request.app.state.http.post("https://oauth2.googleapis.com/token", data={
+            "code": q["code"], "client_id": s.google_client_id, "client_secret": s.google_client_secret,
+            "redirect_uri": _basis(s, request) + "/google/fertig", "grant_type": "authorization_code",
+        })
+        refresh = r.json().get("refresh_token") if r.status_code == 200 else None
+        if not refresh:
+            return HTMLResponse(seiten.fehler(f"Google hat keinen Zugang geliefert ({r.status_code}). Nochmal versuchen."), 400)
+        n = d.personen[pid].nutzer
+        variable = "GOOGLE_REFRESH_TOKEN" if n.hauptnutzer else f"{n.id.upper()}_GOOGLE_REFRESH_TOKEN"
+        return seiten.google_fertig(assistent=s.name, person=n.name, variable=variable, wert=refresh,
+                                    ist_haupt=n.hauptnutzer, hauptnutzer=d.haupt.nutzer.name)
 
     # ------------------------------------------------------------------ WhatsApp
 
@@ -246,32 +414,26 @@ def create_app(
             daten = json.loads(roh)
         except ValueError:
             return {"ok": True}
-
         for n in nachrichten_aus_webhook(daten):
             if n["id"] in d.gesehen:
                 continue  # Meta schickt manchmal doppelt
             d.gesehen.append(n["id"])
-            if not d.whatsapp.ist_ich(n["von"]):
-                log.warning("Nachricht von fremder Nummer ignoriert.")
+            p = d.fuer_nummer(n["von"])
+            if p is None:
+                log.warning("Nachricht von unbekannter Nummer ignoriert.")
                 continue
-            d.im_hintergrund(_whatsapp_beantworten(d, n))
+            d.im_hintergrund(_whatsapp_beantworten(d, p, n))
         # Meta erwartet sofort ein 200, sonst wird die Nachricht erneut zugestellt.
         return {"ok": True}
 
+    @app.exception_handler(HTTPException)
+    async def http_fehler(request: Request, exc: HTTPException):
+        if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+            return HTMLResponse(seiten.fehler(str(exc.detail)), exc.status_code)
+        return JSONResponse({"detail": exc.detail}, exc.status_code) if request.url.path.startswith("/api") \
+            else PlainTextResponse(str(exc.detail), exc.status_code)
+
     return app
-
-
-VORLAGEN = {
-    "briefing": (
-        "Mach mir mein Morgen-Briefing als kurzen Text zum Lesen: Wetter heute, meine heutigen Termine, "
-        "wichtige ungelesene Mails der letzten 24 Stunden (Werbung weglassen), fällige To-dos und was auf "
-        "den Einkaufslisten steht. Höchstens 8 kurze Sätze."
-    ),
-    "abend": (
-        "Kurzer Ausblick auf morgen: Termine (mit wann ich los muss, falls ein Ort dabei ist), Wetter, "
-        "und ob ich an etwas denken muss. Höchstens 5 Sätze."
-    ),
-}
 
 
 def _standort(wert) -> str:
@@ -285,14 +447,14 @@ def _standort(wert) -> str:
     return " ".join(str(wert or "").split())[:200]
 
 
-async def _whatsapp_beantworten(d: Dienste, n: dict) -> None:
+async def _whatsapp_beantworten(d: Dienste, p: Person, n: dict) -> None:
     wa = d.whatsapp
     await wa.gelesen(n["id"])
     if not n["text"].strip():
         await wa.senden("Sprachnachrichten und Bilder kann ich noch nicht. Schick's mir bitte als Text.", n["von"])
         return
     try:
-        antwort = await d.assistent.frage(n["text"], "WhatsApp/Meta-Brille")
+        antwort = await p.assistent.frage(n["text"], "WhatsApp/Meta-Brille")
     except Exception:
         log.exception("Fehler bei WhatsApp-Frage")
         antwort = "Da ist bei mir gerade was schiefgelaufen. Probier's nochmal."

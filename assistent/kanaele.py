@@ -51,11 +51,10 @@ class WhatsApp:
         self.http = http
         self.url = f"https://graph.facebook.com/{s.wa_api_version}/{s.wa_phone_number_id}/messages"
 
-    def ist_ich(self, nummer: str) -> bool:
-        return nur_ziffern(nummer) == nur_ziffern(self.s.wa_meine_nummer)
-
-    async def senden(self, text: str, an: str | None = None) -> bool:
-        an = nur_ziffern(an or self.s.wa_meine_nummer)
+    async def senden(self, text: str, an: str) -> bool:
+        an = nur_ziffern(an)
+        if not an:
+            return False
         ok = True
         for i in range(0, len(text), WA_MAX):
             r = await self.http.post(
@@ -91,10 +90,10 @@ class WhatsApp:
 
 
 class Ntfy:
-    def __init__(self, s: Settings, http: httpx.AsyncClient):
-        self.url = f"{s.ntfy_server.rstrip('/')}/{s.ntfy_topic}"
+    def __init__(self, server: str, topic: str, titel: str, http: httpx.AsyncClient):
+        self.url = f"{server.rstrip('/')}/{topic}"
         self.http = http
-        self.titel = s.name
+        self.titel = titel
 
     async def senden(self, text: str, um: datetime | None = None) -> bool:
         """Schickt sofort oder – mit `um` – zeitversetzt (ntfy.sh erlaubt bis zu 3 Tage)."""

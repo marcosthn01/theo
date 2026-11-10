@@ -78,7 +78,7 @@ def test_bestellen_bei_rewe_ueber_den_assistenten(tmp_path):
         assert "Einkauf Rewe" in push and "search=Zucchini" in push
 
         # Nächstes Gespräch: Listen stehen von Anfang an im Kontext
-        app.state.d.assistent.gespraech.zuletzt = 0
+        app.state.d.haupt.assistent.gespraech.zuletzt = 0
         frage(c, "Was steht auf der Rewe-Liste?")
     erste = claude.anfragen[3]["messages"][0]["content"]
     assert "[Einkaufslisten: Einkauf Rewe: Zucchini]" in erste

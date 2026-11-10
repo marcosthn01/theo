@@ -138,6 +138,15 @@ class Einkauf:
         inhalte = await asyncio.gather(*(self.s.eintraege(n) for n in namen))
         return {n: [e["titel"] for e in inhalt] for n, inhalt in zip(namen, inhalte)}
 
+    async def details(self) -> dict[str, list[dict]]:
+        """Für die Listen-Seite: alle Einkaufslisten mit IDs."""
+        namen = [n for n in await self.s.namen() if n == PRAEFIX or n.startswith(PRAEFIX + " ")]
+        inhalte = await asyncio.gather(*(self.s.eintraege(n) for n in namen))
+        return dict(zip(namen, inhalte))
+
+    async def abhaken_id(self, liste: str, eintrag_id: str) -> None:
+        await self.s.abhaken(liste, eintrag_id)
+
     async def hinzufuegen(self, laden: str, artikel: list[str]) -> dict:
         liste = listenname(laden)
         vorhanden = await self.s.eintraege(liste)

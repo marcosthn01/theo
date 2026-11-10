@@ -3,6 +3,9 @@
 Theo ist ein kleiner Server, der rund um die Uhr läuft. Du sprichst über Siri, die Garmin-Uhr oder
 die Meta-Brille mit ihm. Der Name lässt sich mit `ASSISTENT_NAME` ändern.
 
+Mehrere Personen können Theo nutzen, z. B. du und Jenny. Kalender, Mails und Gedächtnis sind pro
+Person getrennt, die Einkaufslisten teilt ihr euch.
+
 ## Was Theo kann
 
 | Bereich | Beispiele |
@@ -17,6 +20,7 @@ die Meta-Brille mit ihm. Der Name lässt sich mit `ASSISTENT_NAME` ändern.
 | Morgen-Briefing | Jeden Morgen automatisch per Push: Wetter, Termine, wichtige Mails, To-dos, Einkaufslisten |
 | Erinnerungen | „Erinner mich in 20 Minuten an die Wäsche“, „… morgen um 8 an den Müll“ (Push aufs Handy) |
 | Gedächtnis | „Merk dir, das Auto steht auf Ebene 3“, später „Wo steht mein Auto?“ |
+| Training & Recovery (Puls) | „Wie ist meine Recovery?“, „Was soll ich heute trainieren?“, „Wie hab ich geschlafen?“ |
 | Wetter | „Brauch ich morgen einen Schirm?“, „Wie wird das Wochenende in Garmisch?“ |
 | Orte & Öffnungszeiten | „Hat die Apotheke hier noch offen?“, „Wo ist der nächste Edeka?“ |
 | Unterwegs | „Wann fährt die nächste S-Bahn ab Feldmoching?“, „Wie komm ich mit den Öffis zum Ostbahnhof?“, „Wie lange mit dem Rad nach Hause?“ |
@@ -26,10 +30,11 @@ Außerdem merkt er sich das laufende Gespräch: „Und am Freitag?“ funktionie
 
 ### Einkaufslisten und Bestellen
 
-Die Listen heißen „Einkauf DM“, „Einkauf Rewe“ usw. und liegen in **Google Tasks**:
-- Im Laden öffnest du die Google-Tasks-App (gratis im App Store) und hakst dort ab.
+Die Listen heißen „Einkauf DM“, „Einkauf Rewe“ usw.
+- Im Laden öffnest du die **Listen-Seite** von Theo (als App auf dem Home-Bildschirm) und hakst dort
+  ab. Jenny genauso, die Listen sind gemeinsam.
+- Gespeichert sind sie in deinem Google Tasks, ohne Google in einer Datei auf dem Server.
 - Doppelte Einträge erkennt Theo, z. B. „Tomate“ und „Tomaten“.
-- Ohne Google landen die Listen in einer Datei auf dem Server.
 
 **Direkt in den Rewe- oder DM-Warenkorb kann Theo nichts legen.** Beide Shops haben keine
 Schnittstelle dafür. Inoffizielle Wege würden gegen deren Nutzungsbedingungen verstoßen und dein
@@ -95,135 +100,181 @@ schlauer, kostet aber etwa 1 bis 2 Cent pro Frage.
 
 ## Einrichtung
 
-Pflicht sind nur die Schritte 1 bis 3, das dauert etwa 20 Minuten. Alles andere kannst du später
-nachrüsten.
+Du richtest Theo einmal ein. Danach bekommt jede weitere Person (z. B. Jenny) nur noch einen
+Link, über den sie alles am iPhone selbst erledigt.
+
+Die Schritte im Überblick, ✱ = Pflicht:
+
+| # | Schritt | Dauer |
+|---|---|---|
+| 1 ✱ | Claude-API-Schlüssel | 3 Min. |
+| 2 ✱ | Server bei Render | 5 Min. |
+| 3 ✱ | Deine Einrichtungsseite öffnen: Siri-Kurzbefehl, Push-App, Einkaufslisten | 5 Min. |
+| 4 | Google verbinden (Kalender, Gmail, Kontakte, To-dos, gemeinsame Listen) | 10 Min. |
+| 5 | Jenny einladen | 2 Min. (+5 Min. bei ihr) |
+| 6 | Puls anbinden (Recovery, Training) | 2 Min. |
+| 7 | Morgen-Briefing | 2 Min. |
+| 8 | Yahoo Mail, WhatsApp für die Meta-Brille | je 10–20 Min. |
 
 ### 1. Claude-API-Schlüssel
 
 1. Auf **console.anthropic.com** anmelden und unter *Billing* 5 € aufladen. Das reicht monatelang.
-2. Unter *API Keys* einen Schlüssel erstellen.
-3. Für die Websuche unter *Settings → Privacy* bzw. *Web search* einschalten, falls das dort
-   angeboten wird.
+2. Unter *API Keys* → *Create Key* einen Schlüssel erstellen und kopieren. Er beginnt mit `sk-ant-`.
 
-### 2. Server: kostenlos bei Render
+### 2. Server bei Render (kostenlos)
 
-1. Auf **render.com** mit GitHub anmelden → *New* → *Blueprint* → dieses Repo auswählen. Render
-   liest `render.yaml` und legt alles an: Server in Frankfurt, kostenloser Tarif, automatisch
-   erzeugter `ASSISTENT_TOKEN`.
-2. Nach `ANTHROPIC_API_KEY` und `ASSISTENT_STADT` (z. B. `München`) fragt Render dich direkt.
-   Weitere Variablen trägst du später unter *Environment* ein. Alle stehen mit Erklärung in
-   `.env.example`.
-3. Den Token findest du unter *Environment* → `ASSISTENT_TOKEN` → Auge-Symbol.
-4. Die Adresse steht oben, z. B. `https://theo-xxxx.onrender.com`. Zum Testen im Browser aufrufen:
-   `https://DEINE-ADRESSE/frage?key=DEIN_TOKEN&text=Wie wird das Wetter morgen?`
-5. **Wachhalten:** Render legt kostenlose Server nach 15 Minuten ohne Anfrage schlafen, und das
-   Aufwachen dauert dann fast eine Minute. Deshalb:
-   - bei **cron-job.org** (kostenlos) einen Job anlegen, der alle 10 Minuten
-     `https://DEINE-ADRESSE/` aufruft,
-   - das kostenlose Kontingent von 750 Stunden im Monat reicht für einen dauerhaft laufenden Server.
+1. Auf **render.com** mit GitHub anmelden → *New* → *Blueprint* → das Repo `Wohnungssuche`
+   auswählen. Render liest `render.yaml` und legt Theo an: Server in Frankfurt, kostenloser Tarif,
+   automatisch erzeugter Hauptschlüssel `ASSISTENT_TOKEN`.
+2. Render fragt nach diesen Werten:
+   - `ANTHROPIC_API_KEY`: dein Schlüssel aus Schritt 1
+   - `ASSISTENT_NUTZERNAME`: dein Vorname
+   - `ASSISTENT_STADT`: z. B. `München`
+   - `ASSISTENT_WEITERE_NUTZER`: `Jenny` (oder leer lassen und später eintragen)
+3. Warten, bis oben **Live** steht. Dann die Adresse kopieren, z. B. `https://theo-xxxx.onrender.com`.
+4. **Wachhalten:** Render legt kostenlose Server nach 15 Minuten ohne Anfrage schlafen.
+   - Bei **cron-job.org** (kostenlos) einen Job anlegen, der alle 10 Minuten deine Adresse aufruft.
+   - Das kostenlose Kontingent von 750 Stunden im Monat reicht für einen Server rund um die Uhr.
 
-*Wer lieber zahlt und null Gefrickel will: **Railway** (ca. 5 $/Monat) → Repo verbinden, Root
-Directory `assistent`, Domain erzeugen, Variablen eintragen. Fertig, schläft nie.*
+*Wer lieber zahlt und nie Gefrickel will: **Railway** (ca. 5 $/Monat) → Repo verbinden, Root
+Directory `assistent`, Domain erzeugen, Variablen eintragen.*
 
-### 3. Siri-Kurzbefehl (iPhone und Garmin)
+### 3. Deine Einrichtungsseite
 
-In der App **Kurzbefehle** auf **+** tippen und den Kurzbefehl **„Theo“** nennen. Dann diese
-Aktionen der Reihe nach hinzufügen:
+1. Bei Render unter *Environment* bei `ASSISTENT_TOKEN` auf das Auge tippen und den Wert kopieren.
+2. Am iPhone in Safari diese Seite öffnen:
+   `https://DEINE-ADRESSE/einrichten?key=DEIN_TOKEN`
 
-1. **Nach Eingabe fragen**: Typ *Text*, Frage: `Ja?`
-2. *(Optional, für „hier“ und „in der Nähe“)* **Aktuellen Standort abrufen**. Kostet etwa eine
-   halbe Sekunde.
-3. **Inhalte von URL abrufen**:
-   - URL: `https://DEINE-ADRESSE/frage?key=DEIN_TOKEN`
-   - *Methode*: **POST**
-   - *Anfragetext*: **JSON** mit dem Feld `text` = *Bereitgestellte Eingabe*
-   - und, falls du Schritt 2 hast, das Feld `standort` = *Aktueller Standort*
-4. **Ergebnis anzeigen** mit *Inhalte von URL*. Siri liest es vor.
-5. *(Optional, für echtes Hin und Her)* **Wenn** *Inhalte von URL* **endet mit** `?` →
-   **Kurzbefehl ausführen**: *Theo*. Stellt Theo eine Rückfrage („Soll ich die Mail
-   abschicken?“), hört Siri direkt wieder zu.
+Sie führt dich durch den Siri-Kurzbefehl, die Push-App ntfy und die Einkaufslisten (Seite „Zum
+Home-Bildschirm“ hinzufügen). Unten auf der Seite kannst du Theo direkt ausprobieren.
 
-Dann noch zwei Einstellungen:
-- Unter *Einstellungen → Siri* **„Siri bei gesperrtem Gerät“** einschalten.
-- Für die Garmin die Uhr in Garmin Connect koppeln, inklusive Telefonie/Audio über Bluetooth. Das
-  geht bei Uhren mit Mikrofon und Lautsprecher, z. B. fenix 8, Venu 3/4 oder vívoactive 6.
+**Die Übersicht für dich** mit allen Einrichtungs-Links und dem Status pro Person:
+`https://DEINE-ADRESSE/verwaltung?key=DEIN_TOKEN`
 
-Tipp zum Testen: Ersetze in Schritt 1 *Nach Eingabe fragen* durch **Text diktieren**. Dann fällt das
-„Ja?“ weg, und du redest direkt los.
+#### Kurzbefehl zum Teilen (damit Jenny nichts selbst bauen muss)
 
-### 4. Push-App ntfy (Erinnerungen und lange Antworten)
+Baue den Kurzbefehl einmal so, dass er beim Hinzufügen nach dem persönlichen Schlüssel fragt:
 
-1. Die App **ntfy** installieren und auf *+* tippen.
-2. Ein Thema mit einem zufälligen Namen abonnieren, z. B. `theo-k39fh2x8`. Der Name ist geheim,
-   denn wer ihn kennt, kann mitlesen.
-3. Denselben Namen als `NTFY_TOPIC` beim Server eintragen.
+1. Kurzbefehle → **+** → Name **Theo**.
+2. Diese Aktionen hinzufügen:
+   1. **Text**: `HIER-SCHLUESSEL`
+   2. **Nach Eingabe fragen**: `Ja?`
+   3. **Inhalte von URL abrufen**:
+      - URL `https://DEINE-ADRESSE/frage`
+      - Methode **POST**
+      - Header `Authorization` = `Bearer ` + Variable *Text*
+      - Anfragetext **JSON**, Feld `text` = *Bereitgestellte Eingabe*
+   4. **Ergebnis anzeigen** mit *Inhalte von URL*.
+   5. Optional: **Wenn** *Inhalte von URL* **endet mit** `?` → **Kurzbefehl ausführen** *Theo*.
+3. In den Details des Kurzbefehls eine **Importfrage** zum Textfeld aus Schritt 2.1 hinzufügen,
+   z. B. „Dein persönlicher Theo-Schlüssel (steht auf deiner Einrichtungsseite)“. Wo genau das
+   steht, hängt von der iOS-Version ab: das ⓘ antippen bzw. den Namen oben → *Details*.
+4. Teilen → **iCloud-Link kopieren** und bei Render als `ASSISTENT_KURZBEFEHL_LINK` eintragen.
+5. Den Kurzbefehl auf deinem iPhone löschen und über den Link neu hinzufügen, dabei deinen
+   Schlüssel eingeben.
 
-### 4b. Morgen-Briefing und andere feste Aufträge
+Danach zeigt jede Einrichtungsseite einen Knopf „Kurzbefehl hinzufügen“ samt Schlüssel zum
+Kopieren. Wenn es keine Importfragen gibt, steht auf der Seite die Bauanleitung mit fertig
+ausgefüllter Adresse.
 
-Bei **cron-job.org**, wo schon der Wachhalte-Ping läuft, einen zweiten Job anlegen, z. B. werktags
-um 7:00 Uhr mit dieser Adresse:
-`https://DEINE-ADRESSE/auftrag?key=DEIN_TOKEN&text=briefing`
+### 4. Google verbinden
 
-Dann kommt jeden Morgen ein Push mit Wetter, Terminen, wichtigen Mails, To-dos und Einkaufslisten.
+Einmalig für den Server:
 
-- `text=abend` liefert einen Ausblick auf morgen.
-- Hinter `text=` kann auch jeder beliebige Auftrag stehen, z. B.
-  `text=Hab ich neue Mails von der Hausverwaltung? Wenn nein, schreib nur: nichts Neues`.
-
-### 5. Google: Kalender, Gmail, Aufgaben, Kontakte, Gedächtnis, Einkaufslisten
-
-1. Auf **console.cloud.google.com** ein neues Projekt anlegen, z. B. „Theo“.
+1. Auf **console.cloud.google.com** ein neues Projekt „Theo“ anlegen.
 2. Unter *APIs & Dienste → Bibliothek* diese vier APIs aktivieren: **Gmail API**,
    **Google Calendar API**, **Google Tasks API** und **People API**.
 3. Unter *Google Auth Platform* bzw. *OAuth-Zustimmungsbildschirm*:
-   - Typ *Extern*, App-Name „Theo“, deine Mailadresse eintragen.
-   - **Wichtig:** Den Status auf **„In Produktion“** stellen. Bleibt er auf „Test“, läuft die
-     Anmeldung nach 7 Tagen ab.
-4. Unter *Clients* einen **OAuth-Client vom Typ „Desktop-App“** erstellen.
-5. Auf dem Mac im Ordner `assistent` ausführen:
-   ```bash
-   python3 google_login.py
-   ```
-   Client-ID und Secret eingeben und dich im Browser anmelden. Bei „App nicht überprüft“ auf
-   *Erweitert* und dann *Weiter* klicken, das ist deine eigene App.
-6. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` und `GOOGLE_REFRESH_TOKEN` beim Server eintragen.
+   - Typ *Extern*, Name „Theo“.
+   - **Status „In Produktion“** setzen. Bei „Test“ läuft die Anmeldung nach 7 Tagen ab.
+4. Unter *Clients* einen **OAuth-Client vom Typ „Webanwendung“** erstellen.
+   - Als *Autorisierte Weiterleitungs-URI* `https://DEINE-ADRESSE/google/fertig` eintragen.
+   - Client-ID und -Secret bei Render als `GOOGLE_CLIENT_ID` und `GOOGLE_CLIENT_SECRET` eintragen.
 
-Was Theo sich merkt, landet in Google Tasks in der Liste **„Theo – Gedächtnis“**. Dort kannst du es
-jederzeit ansehen oder löschen. Ohne Google speichert er es in einer Datei, die bei Render nach
-einem Neustart weg ist.
+Dann pro Person:
 
-### 6. Yahoo Mail
+1. Auf der Einrichtungsseite auf **„Mit Google verbinden“** tippen und sich anmelden. Bei „App
+   nicht überprüft“ auf *Erweitert* → *Weiter* tippen.
+2. Am Ende zeigt die Seite einen Wert, der bei Render eingetragen wird:
+   - bei dir als `GOOGLE_REFRESH_TOKEN`,
+   - bei Jenny als `JENNY_GOOGLE_REFRESH_TOKEN`. Sie schickt ihn dir mit dem Teilen-Knopf.
 
+Die **gemeinsamen Einkaufslisten** liegen in deinem Google Tasks als „Einkauf DM“, „Einkauf Rewe“
+usw. Jenny sieht und bearbeitet sie über Theo und die Listen-Seite und braucht dafür keinen Zugang
+zu deinem Google-Konto. Kalender, Mails, Kontakte und Gedächtnis bleiben pro Person getrennt.
+
+Warum nicht Google Notizen (Keep)? Keep hat für private Konten keine Schnittstelle. Der
+inoffizielle Weg bräuchte einen Generalschlüssel für das ganze Google-Konto, und das ist zu
+riskant. Die Listen-Seite ersetzt das im Alltag.
+
+### 5. Jenny einladen
+
+1. Bei Render `ASSISTENT_WEITERE_NUTZER=Jenny` eintragen, falls noch nicht geschehen.
+2. Die **Übersicht** öffnen → bei Jenny auf **„Link schicken“** tippen → per WhatsApp an sie.
+3. Jenny öffnet den Link in Safari und folgt den Schritten. Bei Fragen kann sie die Seite auch
+   ihrem Claude zeigen.
+
+Jennys Schlüssel wird automatisch aus deinem Hauptschlüssel abgeleitet, du musst nichts erfinden.
+Optionale Einstellungen für sie:
+- `JENNY_ZUHAUSE`,
+- `JENNY_WHATSAPP_NUMMER` (für die Meta-Brille),
+- `JENNY_IMAP_ADRESSE` und `JENNY_IMAP_PASSWORT` (Yahoo o. Ä.),
+- `JENNY_PULS_URL` und `JENNY_PULS_PASSWORT`.
+
+### 6. Puls anbinden
+
+Bei Render eintragen:
+- `PULS_URL=https://marcosthn01.github.io/puls`
+- `PULS_PASSWORT` = dein `DATA_PASSPHRASE` aus Puls
+
+Theo liest dieselbe verschlüsselte Datei wie dein Puls-Widget, an Puls ändert sich nichts. Dann gehen
+Fragen wie:
+- „Wie ist meine Recovery?“
+- „Was soll ich heute trainieren?“
+- „Wie hab ich geschlafen?“
+
+Die Werte werden so aktuell, wie Puls zuletzt abgerufen hat. Morgens hilft es, Puls kurz zu öffnen.
+
+### 7. Morgen-Briefing
+
+Bei **cron-job.org** einen zweiten Job anlegen, z. B. werktags um 7:00 Uhr:
+`https://DEINE-ADRESSE/auftrag?key=DEIN_TOKEN&text=briefing`
+
+Das Briefing enthält Wetter, Termine, Recovery, wichtige Mails, To-dos und Einkaufslisten. Es kommt
+als Push. Jenny bekommt ihr eigenes Briefing mit ihrem Schlüssel.
+
+- `text=abend` liefert einen Ausblick auf morgen.
+- Jeder andere Text geht auch, z. B. `text=Hab ich neue Mails von der Hausverwaltung?`.
+
+### 8. Yahoo Mail und WhatsApp (Meta-Brille)
+
+**Yahoo:**
 1. Yahoo → *Kontosicherheit* → **App-Passwort erstellen**.
-2. Beim Server eintragen:
-   - `IMAP_ADRESSE` = deine Yahoo-Adresse,
-   - `IMAP_PASSWORT` = das App-Passwort.
+2. Bei Render `IMAP_ADRESSE` und `IMAP_PASSWORT` eintragen (für Jenny: `JENNY_IMAP_…`).
 
-### 7. WhatsApp für die Meta-Brille
-
-Die Meta-Brille lässt keine eigenen Sprachbefehle zu. Sie kann aber WhatsApp-Nachrichten schicken
-und vorlesen. Deshalb bekommt Theo eine eigene, kostenlose Testnummer von Meta.
+**WhatsApp:** Die Meta-Brille lässt keine eigenen Sprachbefehle zu, kann aber WhatsApp schicken und
+vorlesen. Theo bekommt dafür eine kostenlose Testnummer von Meta.
 
 1. Auf **developers.facebook.com** → *App erstellen* → Typ *Business* → Produkt **WhatsApp**.
-2. Unter *WhatsApp → API-Einrichtung*:
-   - deine eigene Handynummer als Empfänger hinzufügen und bestätigen,
-   - die **Telefonnummer-ID** notieren.
+2. Unter *API-Einrichtung*:
+   - deine Nummer und die von Jenny als Empfänger hinzufügen und bestätigen (bis zu 5 Nummern),
+   - die **Telefonnummer-ID** und die **Testnummer** notieren.
 3. **Dauerhaften Token** erzeugen:
-   - In den *Business-Einstellungen* unter *Systemnutzer* einen Nutzer anlegen.
-   - Ihm die App zuweisen und einen Token mit `whatsapp_business_messaging` und
-     `whatsapp_business_management` erzeugen.
+   - In den *Business-Einstellungen* unter *Systemnutzer* einen Nutzer anlegen und ihm die App
+     zuweisen.
+   - Einen Token mit `whatsapp_business_messaging` und `whatsapp_business_management` erzeugen.
 4. Unter *App-Einstellungen → Allgemein* das **App-Geheimnis** notieren.
-5. Beim Server eintragen:
-   - `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` und `WHATSAPP_APP_SECRET`,
-   - `WHATSAPP_MEINE_NUMMER` (z. B. `+49170…`),
-   - `WHATSAPP_VERIFY_TOKEN` (ein Wort, das du dir ausdenkst).
+5. Bei Render eintragen:
+   - `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`,
+   - `WHATSAPP_VERIFY_TOKEN` (ein beliebiges Wort),
+   - `WHATSAPP_THEO_NUMMER` (die Testnummer),
+   - `WHATSAPP_MEINE_NUMMER` und `JENNY_WHATSAPP_NUMMER`.
 6. Unter *WhatsApp → Konfiguration → Webhook*:
    - URL `https://DEINE-ADRESSE/whatsapp` und dein Verify-Token eintragen,
    - dann **messages** abonnieren.
 7. Die Testnummer als Kontakt **„Theo“** speichern und einmal „Hallo“ schreiben.
-8. In der **Meta-AI-App** einstellen, dass eingehende Nachrichten angesagt bzw. vorgelesen werden.
 
-Theo antwortet nur deiner Nummer, alle anderen werden ignoriert.
+Theo antwortet nur den eingetragenen Nummern.
 
 ---
 
@@ -234,8 +285,7 @@ genau das als Nächstes ein. Ideen für die nächsten Schritte:
 
 | Idee | Aufwand | Anmerkung |
 |---|---|---|
-| **Bring!** statt Google Tasks für Einkaufslisten | klein | Falls du (oder jemand in deinem Haushalt) Bring! nutzt: geteilte Listen, schöne App. Läuft über eine inoffizielle, aber verbreitete Schnittstelle. |
-| **Rewe-/DM-Warenkorb automatisch befüllen** | groß | Nur über ein Browser-Skript auf deinem Mac mit deinem Login, so wie der Wohnungs-Bot. Bricht, wenn die Shops etwas ändern, und verstößt gegen deren Regeln. |
+| **Chrome-Erweiterung „Theo Einkauf“** | mittel | Auf rewe.de/dm.de im eigenen, eingeloggten Chrome: Sie holt die Liste von Theo und legt pro Artikel das passende Produkt in den Warenkorb, auf Knopfdruck und Artikel für Artikel. Stufe 1: alle Suchen in Tabs öffnen. Stufe 2: automatisch hinzufügen, das bauen wir gemeinsam an der echten Seite. Grauzone bei den Nutzungsbedingungen, da automatisiert. |
 | **Lieferdienste mit Schnittstelle** (z. B. Picnic) | mittel | Falls es in deiner Gegend liefert. Für Picnic gibt es eine inoffizielle Schnittstelle, über die sich der Warenkorb wirklich befüllen lässt. |
 | **Sprachnachrichten** an Theo (WhatsApp/Brille) | mittel | Braucht einen Spracherkennungsdienst (wenige Cent pro Stunde Audio). |
 | **Gewohnheiten lernen** | klein | Z. B. „Freitags Wocheneinkauf“: Theo schlägt die Liste vor. |
@@ -259,6 +309,10 @@ ANTHROPIC_API_KEY=... ASSISTENT_TOKEN=test python -m assistent   # lokal auf Por
 | `GET/POST /frage?key=…` | `{"text": "...", "standort": ...}` rein, Sprechtext raus (Siri, Garmin, alles andere) |
 | `GET/POST /whatsapp` | Webhook der WhatsApp Cloud API (Meta-Brille) |
 | `GET/POST /auftrag?key=…&text=…` | Auftrag im Hintergrund ausführen, Ergebnis per Push (`text=briefing`, `text=abend` oder beliebig) |
+| `GET /einrichten?key=…` | persönliche Einrichtungsseite |
+| `GET /verwaltung?key=…` | Übersicht mit allen Einrichtungs-Links (nur Hauptnutzer) |
+| `GET /listen?key=…`, `/api/listen` | gemeinsame Einkaufslisten |
+| `GET /google/verbinden?key=…` | Google-Konto verbinden |
 | `GET /` | Lebenszeichen (für den Wachhalte-Ping) |
 
 Aufbau:
@@ -268,5 +322,7 @@ Aufbau:
 - `imap.py`: Yahoo,
 - `unterwegs.py`: Wetter, Orte, ÖPNV, Fahrzeit,
 - `einkauf.py`: Einkaufslisten und Bestell-Links,
+- `puls.py`: Anbindung an die Puls-App,
+- `seiten.py`: Einrichtungs-, Übersichts- und Listen-Seite,
 - `gedaechtnis.py`: was Theo sich merkt,
 - `kanaele.py`: WhatsApp und Push.

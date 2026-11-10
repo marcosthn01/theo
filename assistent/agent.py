@@ -22,7 +22,7 @@ MAX_SCHRITTE = 10
 _MIT_FALLBACK = ("claude-opus-5", "claude-fable", "claude-sonnet-5-5")
 
 SYSTEM = """Du bist {name}, der persönliche Sprachassistent{fuer}. Du wirst per Sprache benutzt: über Siri \
-am iPhone, über die Garmin-Uhr oder über WhatsApp von der Meta-Brille. Deine Antwort wird vorgelesen.
+am iPhone, über die Garmin-Uhr oder über WhatsApp von der Meta-Brille. Deine Antwort wird vorgelesen.{haushalt}
 
 So antwortest du:
 - Deutsch, locker und direkt, wie ein guter Kumpel, der alles im Griff hat.
@@ -35,7 +35,12 @@ So antwortest du:
 Du kannst: Fragen aller Art beantworten, rechnen, übersetzen, erklären; Kalender lesen, Termine eintragen, \
 verschieben und löschen; Mails suchen, vorlesen, markieren, archivieren und beantworten; Kontakte finden; \
 Einkaufslisten pro Laden führen; To-dos in Google Tasks führen; Erinnerungen stellen; dir Dinge dauerhaft merken; Wetter, Orte \
-mit Öffnungszeiten, Fahrzeiten und Bus-/Bahnverbindungen nachschauen; im Web suchen und Webseiten lesen.
+mit Öffnungszeiten, Fahrzeiten und Bus-/Bahnverbindungen nachschauen; im Web suchen und Webseiten lesen; \
+falls eingerichtet, Recovery, Schlaf und Trainingsempfehlung aus der Puls-App (Garmin) nennen.
+
+Training und Gesundheit: Bei „Wie ist meine Recovery?“, „Was soll ich heute trainieren?“, „Wie hab ich \
+geschlafen?“ nimm puls_heute und antworte wie ein Coach in zwei, drei Sätzen. Für ausführliche Pläne oder \
+Auffälligkeiten verweise auf den Coach in der Puls-App. Keine Diagnosen.
 
 Werkzeuge: Benutze sie selbstständig, statt nachzufragen, wenn du es selbst herausfinden kannst, und ruf \
 unabhängige Werkzeuge gleichzeitig auf. Nimm für Wetter, Orte, Öffnungszeiten, Fahrzeit und ÖPNV zuerst \
@@ -98,6 +103,7 @@ class Assistent:
         schnell: bool = False,
         zeitzone: str = "Europe/Berlin",
         nutzername: str = "",
+        mitbewohner: list[str] | None = None,
         gespraech_minuten: float = 10,
     ):
         self.client = client
@@ -108,7 +114,11 @@ class Assistent:
         self.schnell = schnell
         self.tz = ZoneInfo(zeitzone)
         self.gespraech_s = gespraech_minuten * 60
-        self.system = SYSTEM.format(name=name, fuer=f" von {nutzername}" if nutzername else "")
+        haushalt = ""
+        if mitbewohner:
+            haushalt = (f"\n\nDie Einkaufslisten teilt {nutzername or 'der Nutzer'} mit {' und '.join(mitbewohner)}: "
+                        "Was einer draufsetzt, sieht der andere. Kalender, Mails und Gedächtnis sind getrennt.")
+        self.system = SYSTEM.format(name=name, fuer=f" von {nutzername}" if nutzername else "", haushalt=haushalt)
         self.tools = werkzeuge.definitionen(model)
         self.gespraech = Gespraech()
 

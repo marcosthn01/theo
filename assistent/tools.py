@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from .einkauf import Einkauf
 from .google import Aufgaben, Kalender, Kontakte
+from .puls import Puls
 from .unterwegs import Unterwegs
 
 # Modelle, die die neuen Web-Werkzeuge (mit dynamischer Filterung) kennen.
@@ -74,6 +75,7 @@ class Werkzeuge:
         unterwegs: Unterwegs | None = None,
         push_spaeter: Callable[[str, datetime], Awaitable[bool]] | None = None,
         einkauf: Einkauf | None = None,
+        puls: Puls | None = None,
         aufs_handy: Callable[[str], Awaitable[bool]] | None = None,
         websuche: bool = True,
         stadt: str = "",
@@ -87,6 +89,7 @@ class Werkzeuge:
         self.unterwegs = unterwegs
         self.push_spaeter = push_spaeter
         self.einkauf = einkauf
+        self.puls = puls
         self.aufs_handy = aufs_handy
         self.websuche = websuche
         self.stadt = stadt
@@ -125,6 +128,11 @@ class Werkzeuge:
                  _obj({"id": S, "titel": S, "start": DATUM, "ende": DATUM, "ort": S}, ["id"]))
             tool("termin_loeschen", "Bereitet das Löschen eines Termins vor. Wird erst nach Zustimmung über bestaetigt_ausfuehren gelöscht.",
                  _obj({"id": S}, ["id"]))
+
+        if self.puls:
+            tool("puls_heute",
+                 "Heutige Werte aus der Puls-App (Garmin): Recovery, Schlaf, Strain, HRV, Ruhepuls, Schritte, Body Battery, "
+                 "Stress, empfohlenes Training, Trainingswoche, Infekt-Warnung, empfohlene Schlafenszeit.", _obj({}))
 
         if self.einkauf:
             laden = {"type": "string", "description": "Laden, z. B. 'DM', 'Rewe', 'Ikea'. Leer = allgemeine Einkaufsliste"}
@@ -239,6 +247,10 @@ class Werkzeuge:
 
             gespraech.vorhaben = Vorhaben(f"Termin '{titel}' löschen", loeschen, gespraech.runde)
             return _json({"status": "Vorbereitet, NICHT gelöscht. Nutzer fragen, ob wirklich gelöscht werden soll.", "titel": titel})
+
+        # --- Puls
+        if name == "puls_heute" and self.puls:
+            return _json(await self.puls.heute())
 
         # --- Einkauf
         ek = self.einkauf

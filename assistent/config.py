@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
+import re
 from dataclasses import dataclass, field
 
 
@@ -29,6 +32,27 @@ class ImapKonto:
 
 
 @dataclass
+class Nutzer:
+    """Eine Person, die Theo benutzt (du, Jenny, …). Alles hier ist pro Person getrennt."""
+
+    id: str
+    name: str
+    token: str
+    hauptnutzer: bool = False
+    google_refresh_token: str = ""
+    imap: ImapKonto | None = None
+    ntfy_topic: str = ""
+    whatsapp_nummer: str = ""
+    zuhause: str = ""
+    puls_url: str = ""
+    puls_passwort: str = ""
+
+
+def _ableiten(geheim: str, zweck: str, laenge: int = 24) -> str:
+    return hmac.new(geheim.encode(), zweck.encode(), hashlib.sha256).hexdigest()[:laenge]
+
+
+@dataclass
 class Settings:
     # Kern
     anthropic_api_key: str = field(default_factory=lambda: _env("ANTHROPIC_API_KEY"))
@@ -48,6 +72,14 @@ class Settings:
     # Nach so vielen Minuten Pause beginnt ein neues Gespräch.
     gespraech_minuten: float = field(default_factory=lambda: float(_env("ASSISTENT_GESPRAECH_MINUTEN", "10")))
     oepnv_api: str = field(default_factory=lambda: _env("ASSISTENT_OEPNV_API", "https://v6.db.transport.rest"))
+    # Öffentliche Adresse des Servers (Render setzt RENDER_EXTERNAL_URL automatisch)
+    adresse: str = field(default_factory=lambda: _env("ASSISTENT_ADRESSE") or _env("RENDER_EXTERNAL_URL"))
+    # iCloud-Link zum fertigen Siri-Kurzbefehl (fragt beim Hinzufügen nach dem persönlichen Schlüssel)
+    kurzbefehl_link: str = field(default_factory=lambda: _env("ASSISTENT_KURZBEFEHL_LINK"))
+    # Weitere Personen, z. B. "Jenny" oder "Jenny, Oma". Ihre Einstellungen: JENNY_GOOGLE_REFRESH_TOKEN usw.
+    weitere_nutzer: str = field(default_factory=lambda: _env("ASSISTENT_WEITERE_NUTZER"))
+    puls_url: str = field(default_factory=lambda: _env("PULS_URL"))
+    puls_passwort: str = field(default_factory=lambda: _env("PULS_PASSWORT"))
 
     # Google (Kalender, Gmail, Aufgaben, Kontakte)
     google_client_id: str = field(default_factory=lambda: _env("GOOGLE_CLIENT_ID"))
@@ -68,6 +100,7 @@ class Settings:
     wa_app_secret: str = field(default_factory=lambda: _env("WHATSAPP_APP_SECRET"))
     wa_verify_token: str = field(default_factory=lambda: _env("WHATSAPP_VERIFY_TOKEN"))
     wa_meine_nummer: str = field(default_factory=lambda: _env("WHATSAPP_MEINE_NUMMER"))
+    wa_anzeige_nummer: str = field(default_factory=lambda: _env("WHATSAPP_THEO_NUMMER"))
     wa_api_version: str = field(default_factory=lambda: _env("WHATSAPP_API_VERSION", "v21.0"))
 
     # Push (App „ntfy“): verspätete Antworten und Erinnerungen
@@ -80,7 +113,65 @@ class Settings:
 
     @property
     def whatsapp_aktiv(self) -> bool:
-        return bool(self.wa_token and self.wa_phone_number_id and self.wa_meine_nummer)
+        return bool(self.wa_token and self.wa_phone_number_id)
+
+    @property
+    def google_app(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    def ntfy_fuer(self, nutzer_id: str, eingestellt: str) -> str:
+        """Eigenes Push-Thema pro Person; ohne Einstellung ein geheimes, abgeleitetes Thema."""
+        return eingestellt or f"theo-{_ableiten(self.token, 'ntfy:' + nutzer_id, 16)}"
+
+    def nutzer(self) -> list[Nutzer]:
+        haupt_id = (self.nutzername or "ich").strip().lower() or "ich"
+        haupt_id = re.sub(r"[^a-z0-9]", "", haupt_id) or "ich"
+        alle = [
+            Nutzer(
+                id=haupt_id,
+                name=self.nutzername,
+                token=self.token,
+                hauptnutzer=True,
+                google_refresh_token=self.google_refresh_token,
+                imap=self.imap_konto,
+                ntfy_topic=self.ntfy_fuer(haupt_id, self.ntfy_topic) if self.token else self.ntfy_topic,
+                whatsapp_nummer=self.wa_meine_nummer,
+                zuhause=self.zuhause,
+                puls_url=self.puls_url,
+                puls_passwort=self.puls_passwort,
+            )
+        ]
+        for roh in re.split(r"[,;]", self.weitere_nutzer):
+            name = roh.strip()
+            nid = re.sub(r"[^a-z0-9]", "", name.lower())
+            if not nid or nid == haupt_id or not self.token:
+                continue
+            p = nid.upper() + "_"
+            imap = None
+            if _env(p + "IMAP_ADRESSE") and _env(p + "IMAP_PASSWORT"):
+                imap = ImapKonto(
+                    name=_env(p + "IMAP_NAME", "mail"),
+                    adresse=_env(p + "IMAP_ADRESSE"),
+                    passwort=_env(p + "IMAP_PASSWORT"),
+                    imap_host=_env(p + "IMAP_HOST", "imap.mail.yahoo.com"),
+                    smtp_host=_env(p + "SMTP_HOST", "smtp.mail.yahoo.com"),
+                )
+            alle.append(
+                Nutzer(
+                    id=nid,
+                    name=name,
+                    # Schlüssel wird aus ASSISTENT_TOKEN abgeleitet – keine weitere Einstellung nötig.
+                    token=_env(p + "TOKEN") or _ableiten(self.token, "nutzer:" + nid),
+                    google_refresh_token=_env(p + "GOOGLE_REFRESH_TOKEN"),
+                    imap=imap,
+                    ntfy_topic=self.ntfy_fuer(nid, _env(p + "NTFY_TOPIC")),
+                    whatsapp_nummer=_env(p + "WHATSAPP_NUMMER"),
+                    zuhause=_env(p + "ZUHAUSE"),
+                    puls_url=_env(p + "PULS_URL"),
+                    puls_passwort=_env(p + "PULS_PASSWORT"),
+                )
+            )
+        return alle
 
     @property
     def imap_konto(self) -> ImapKonto | None:
