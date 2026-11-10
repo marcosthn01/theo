@@ -1,0 +1,305 @@
+"""Werkzeuge, die Claude benutzen darf, und ihre Ausführung."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Awaitable, Callable, Protocol
+from zoneinfo import ZoneInfo
+
+from .google import Aufgaben, Kalender, Kontakte
+from .unterwegs import Unterwegs
+
+# Modelle, die die neuen Web-Werkzeuge (mit dynamischer Filterung) kennen.
+_NEUE_WEBTOOLS = ("claude-fable", "claude-mythos", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+                  "claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-4-6")
+
+
+class Postfach(Protocol):
+    name: str
+
+    async def adresse(self) -> str: ...
+    async def suchen(self, von="", betreff="", text="", nur_ungelesen=False, tage=0, anzahl=8) -> list[dict]: ...
+    async def lesen(self, mail_id: str) -> dict: ...
+    async def senden(self, an: str, betreff: str, text: str, antwort_auf: str = "") -> None: ...
+    async def antwort_ziel(self, mail_id: str) -> tuple[str, str]: ...
+    async def markieren(self, mail_id: str, gelesen: bool | None = None, archivieren: bool = False) -> None: ...
+
+
+class Gedaechtnis(Protocol):
+    async def alle(self) -> list[dict]: ...
+    async def merken(self, text: str) -> str: ...
+    async def vergessen(self, eid: str) -> None: ...
+
+
+@dataclass
+class Vorhaben:
+    """Etwas, das erst nach ausdrücklicher Zustimmung passiert (Mail senden, Termin löschen)."""
+
+    beschreibung: str
+    ausfuehren: Callable[[], Awaitable[str]]
+    runde: int  # in welcher Nutzer-Runde es vorbereitet wurde
+
+
+class ToolFehler(Exception):
+    pass
+
+
+def _obj(props: dict, required: list[str] | None = None) -> dict:
+    schema: dict = {"type": "object", "properties": props}
+    if required:
+        schema["required"] = required
+    return schema
+
+
+S = {"type": "string"}
+DATUM = {"type": "string", "description": "YYYY-MM-DD oder YYYY-MM-DDTHH:MM (Ortszeit)"}
+ORT = {"type": "string", "description": "Adresse, Ort oder 'lat,lon'. Leer = Zuhause/Heimatstadt bzw. aktueller Standort aus der Nachricht"}
+
+
+def _json(daten: Any) -> str:
+    return json.dumps(daten, ensure_ascii=False)
+
+
+class Werkzeuge:
+    def __init__(
+        self,
+        kalender: Kalender | None = None,
+        postfaecher: list[Postfach] | None = None,
+        aufgaben: Aufgaben | None = None,
+        kontakte: Kontakte | None = None,
+        gedaechtnis: Gedaechtnis | None = None,
+        unterwegs: Unterwegs | None = None,
+        push_spaeter: Callable[[str, datetime], Awaitable[bool]] | None = None,
+        websuche: bool = True,
+        stadt: str = "",
+        zeitzone: str = "Europe/Berlin",
+    ):
+        self.kalender = kalender
+        self.postfaecher = {p.name: p for p in postfaecher or []}
+        self.aufgaben = aufgaben
+        self.kontakte = kontakte
+        self.gedaechtnis = gedaechtnis
+        self.unterwegs = unterwegs
+        self.push_spaeter = push_spaeter
+        self.websuche = websuche
+        self.stadt = stadt
+        self.zeitzone = zeitzone
+        self.tz = ZoneInfo(zeitzone)
+
+    # ------------------------------------------------------------------ Definitionen
+
+    def definitionen(self, model: str = "") -> list[dict]:
+        t: list[dict] = []
+
+        def tool(name: str, beschreibung: str, schema: dict) -> None:
+            t.append({"name": name, "description": beschreibung, "input_schema": schema})
+
+        if self.unterwegs:
+            tool("wetter", "Aktuelles Wetter und Vorhersage (bis 14 Tage). Kostenlos, zuerst hiernach greifen.",
+                 _obj({"ort": ORT, "tage": {"type": "integer", "description": "Vorhersagetage, Standard 3"}}))
+            tool("orte_suchen",
+                 "Findet Geschäfte, Lokale, Ärzte usw. in der Nähe mit Adresse, Entfernung, Telefon und Öffnungszeiten "
+                 "(OpenStreetMap-Format, z. B. 'Mo-Sa 08:00-20:00', selbst für heute auswerten). Kostenlos.",
+                 _obj({"was": {"type": "string", "description": "Name (z. B. 'Edeka', 'Rewe') oder Kategorie (z. B. 'Apotheke', 'Tankstelle', 'Pizza')"},
+                       "wo": ORT, "radius_m": {"type": "integer", "description": "Suchradius, Standard 1500"}}, ["was"]))
+            tool("fahrzeit", "Fahrzeit und Entfernung mit Auto, Fahrrad oder zu Fuß (ohne Live-Verkehr). Kostenlos.",
+                 _obj({"von": ORT, "nach": ORT, "mit": {"type": "string", "enum": ["auto", "fahrrad", "zu fuß"]}}, ["nach"]))
+            tool("oepnv_abfahrten", "Nächste Abfahrten (S-/U-Bahn, Tram, Bus, Bahn) an einer Haltestelle, mit Verspätungen.",
+                 _obj({"haltestelle": S, "minuten": {"type": "integer", "description": "Zeitfenster, Standard 30"}}, ["haltestelle"]))
+            tool("oepnv_verbindung", "Verbindungen mit öffentlichen Verkehrsmitteln zwischen zwei Haltestellen/Orten.",
+                 _obj({"von": S, "nach": S, "abfahrt": DATUM}, ["von", "nach"]))
+
+        if self.kalender:
+            tool("termine_abrufen", "Termine aus allen Google-Kalendern im Zeitraum von–bis (inklusive). Für 'heute' von=bis=heute.",
+                 _obj({"von": DATUM, "bis": DATUM, "suche": {"type": "string", "description": "optionaler Suchbegriff"}}, ["von", "bis"]))
+            tool("termin_eintragen", "Trägt einen Termin ein. Nur Datum = ganztägig, ohne Ende = 1 Stunde.",
+                 _obj({"titel": S, "start": DATUM, "ende": DATUM, "ort": S, "notiz": S}, ["titel", "start"]))
+            tool("termin_aendern", "Verschiebt oder ändert einen Termin (id aus termine_abrufen). Ohne neues Ende bleibt die Dauer gleich.",
+                 _obj({"id": S, "titel": S, "start": DATUM, "ende": DATUM, "ort": S}, ["id"]))
+            tool("termin_loeschen", "Bereitet das Löschen eines Termins vor. Wird erst nach Zustimmung über bestaetigt_ausfuehren gelöscht.",
+                 _obj({"id": S}, ["id"]))
+
+        if self.aufgaben:
+            tool("aufgaben_anzeigen", "Offene Aufgaben/To-dos aus Google Tasks (auch Einkaufsliste o. Ä., wenn so eine Liste existiert).",
+                 _obj({"liste": {"type": "string", "description": "Listenname, leer = Standardliste"}}))
+            tool("aufgabe_hinzufuegen", "Fügt eine Aufgabe hinzu, z. B. auf die Einkaufsliste. Nicht existierende Listen werden angelegt.",
+                 _obj({"titel": S, "liste": S, "faellig": {"type": "string", "description": "YYYY-MM-DD"}, "notiz": S}, ["titel"]))
+            tool("aufgabe_erledigt", "Hakt eine Aufgabe ab (id aus aufgaben_anzeigen).", _obj({"id": S, "liste": S}, ["id"]))
+
+        if self.kontakte:
+            tool("kontakt_suchen", "Findet Mailadressen und Telefonnummern von Personen (Google-Kontakte und Leute, mit denen gemailt wurde).",
+                 _obj({"name": S}, ["name"]))
+
+        if self.postfaecher:
+            namen = list(self.postfaecher)
+            pf = {"type": "string", "enum": namen, "description": f"Postfach, Standard: {namen[0]}"}
+            tool("mails_suchen", "Sucht E-Mails. Ohne Filter: die neuesten im Posteingang. Liefert id, Absender, Betreff, Datum, Vorschau.",
+                 _obj({"postfach": pf, "von": {"type": "string", "description": "Name oder Adresse"}, "betreff": S,
+                       "text": {"type": "string", "description": "Suchwort im Inhalt"}, "nur_ungelesen": {"type": "boolean"},
+                       "tage": {"type": "integer", "description": "nur die letzten N Tage"},
+                       "anzahl": {"type": "integer", "description": "höchstens so viele, Standard 8"}}))
+            tool("mail_lesen", "Liest eine E-Mail vollständig.", _obj({"postfach": pf, "id": S}, ["id"]))
+            tool("mail_markieren", "Markiert eine Mail als gelesen/ungelesen und/oder archiviert sie.",
+                 _obj({"postfach": pf, "id": S, "gelesen": {"type": "boolean"}, "archivieren": {"type": "boolean"}}, ["id"]))
+            tool("mail_entwurf",
+                 "Bereitet eine E-Mail vor, verschickt sie aber NICHT. Bei Antworten antwort_auf_id setzen (Empfänger/Betreff "
+                 "automatisch). Adresse unbekannt: erst kontakt_suchen. Danach Empfänger und Kern vorlesen und um Zustimmung bitten.",
+                 _obj({"postfach": pf, "an": S, "betreff": S, "text": {"type": "string", "description": "fertiger Mailtext mit Anrede und Gruß"},
+                       "antwort_auf_id": S}, ["text"]))
+
+        tool("bestaetigt_ausfuehren",
+             "Führt das zuletzt vorbereitete Vorhaben aus (Mail senden, Termin löschen). Nur aufrufen, wenn der Nutzer in seiner "
+             "LETZTEN Nachricht ausdrücklich zugestimmt hat.", _obj({}))
+
+        if self.gedaechtnis:
+            tool("merken", "Merkt sich etwas dauerhaft (z. B. 'Auto steht auf Ebene 3', Vorlieben, Kleidergröße, wichtige Infos).",
+                 _obj({"text": S}, ["text"]))
+            tool("vergessen", "Löscht einen gemerkten Eintrag (id aus der Gedächtnis-Liste).", _obj({"id": S}, ["id"]))
+
+        if self.push_spaeter or self.kalender:
+            tool("erinnerung", "Erinnert den Nutzer zu einem Zeitpunkt per Push aufs Handy (bzw. als Kalender-Erinnerung).",
+                 _obj({"text": S, "wann": {"type": "string", "description": "YYYY-MM-DDTHH:MM Ortszeit"}}, ["text", "wann"]))
+
+        if self.websuche:
+            neu = model.startswith(_NEUE_WEBTOOLS)
+            suche: dict[str, Any] = {"type": "web_search_20260209" if neu else "web_search_20250305", "name": "web_search", "max_uses": 2}
+            if self.stadt:
+                suche["user_location"] = {"type": "approximate", "city": self.stadt, "country": "DE", "timezone": self.zeitzone}
+            t.append(suche)
+            t.append({"type": "web_fetch_20260209" if neu else "web_fetch_20250910", "name": "web_fetch",
+                      "max_uses": 2, "max_content_tokens": 6000})
+        return t
+
+    # ------------------------------------------------------------------ Ausführung
+
+    def _postfach(self, name: str | None) -> Postfach:
+        if not self.postfaecher:
+            raise ToolFehler("Kein Postfach eingerichtet.")
+        if not name:
+            return next(iter(self.postfaecher.values()))
+        if name not in self.postfaecher:
+            raise ToolFehler(f"Unbekanntes Postfach {name!r}. Vorhanden: {', '.join(self.postfaecher)}")
+        return self.postfaecher[name]
+
+    async def ausfuehren(self, name: str, e: dict, gespraech) -> str:
+        if not isinstance(e, dict):
+            raise ToolFehler("Eingabe muss ein Objekt sein.")
+        g = lambda k, d="": str(e.get(k) or d)  # noqa: E731
+        u = self.unterwegs
+
+        # --- unterwegs (kostenlos)
+        if name == "wetter" and u:
+            return _json(await u.wetter(g("ort"), int(e.get("tage") or 3)))
+        if name == "orte_suchen" and u:
+            return _json(await u.orte_suchen(g("was"), g("wo"), int(e.get("radius_m") or 1500)) or "Nichts gefunden.")
+        if name == "fahrzeit" and u:
+            return _json(await u.fahrzeit(g("von"), g("nach"), g("mit", "auto")))
+        if name == "oepnv_abfahrten" and u:
+            return _json(await u.abfahrten(g("haltestelle"), int(e.get("minuten") or 30)))
+        if name == "oepnv_verbindung" and u:
+            return _json(await u.verbindung(g("von"), g("nach"), g("abfahrt")))
+
+        # --- Kalender
+        k = self.kalender
+        if name == "termine_abrufen" and k:
+            return _json(await k.termine(g("von"), g("bis"), g("suche")) or "Keine Termine.")
+        if name == "termin_eintragen" and k:
+            return _json({"eingetragen": await k.eintragen(g("titel"), g("start"), g("ende"), g("ort"), g("notiz"))})
+        if name == "termin_aendern" and k:
+            ort = e.get("ort")
+            return _json({"geaendert": await k.aendern(g("id"), g("titel"), g("start"), g("ende"), str(ort) if ort is not None else None)})
+        if name == "termin_loeschen" and k:
+            termin = await k.holen(g("id"))
+            titel = termin.get("summary", "(ohne Titel)")
+            tid = g("id")
+
+            async def loeschen() -> str:
+                await k.loeschen(tid)
+                return _json({"status": "gelöscht", "titel": titel})
+
+            gespraech.vorhaben = Vorhaben(f"Termin '{titel}' löschen", loeschen, gespraech.runde)
+            return _json({"status": "Vorbereitet, NICHT gelöscht. Nutzer fragen, ob wirklich gelöscht werden soll.", "titel": titel})
+
+        # --- Aufgaben
+        a = self.aufgaben
+        if name == "aufgaben_anzeigen" and a:
+            return _json(await a.offene(g("liste")) or "Keine offenen Aufgaben.")
+        if name == "aufgabe_hinzufuegen" and a:
+            return _json({"hinzugefuegt": await a.neu(g("titel"), g("liste"), g("faellig"), g("notiz"))})
+        if name == "aufgabe_erledigt" and a:
+            await a.erledigt(g("id"), g("liste"))
+            return _json({"status": "erledigt"})
+
+        # --- Kontakte
+        if name == "kontakt_suchen" and self.kontakte:
+            return _json(await self.kontakte.suchen(g("name")) or "Niemanden gefunden.")
+
+        # --- Mails
+        if name == "mails_suchen":
+            p = self._postfach(e.get("postfach"))
+            mails = await p.suchen(von=g("von"), betreff=g("betreff"), text=g("text"),
+                                   nur_ungelesen=bool(e.get("nur_ungelesen")), tage=int(e.get("tage") or 0),
+                                   anzahl=int(e.get("anzahl") or 8))
+            return _json(mails or "Keine passenden Mails.")
+        if name == "mail_lesen":
+            mail = await self._postfach(e.get("postfach")).lesen(g("id"))
+            return _json({k_: v for k_, v in mail.items() if not k_.startswith("_")})
+        if name == "mail_markieren":
+            gelesen = e.get("gelesen")
+            await self._postfach(e.get("postfach")).markieren(g("id"), None if gelesen is None else bool(gelesen), bool(e.get("archivieren")))
+            return _json({"status": "erledigt"})
+        if name == "mail_entwurf":
+            p = self._postfach(e.get("postfach"))
+            an, betreff, antwort_auf = g("an").strip(), g("betreff").strip(), g("antwort_auf_id").strip()
+            if antwort_auf:
+                ziel, re_betreff = await p.antwort_ziel(antwort_auf)
+                an, betreff = an or ziel, betreff or re_betreff
+            if "@" not in an:
+                raise ToolFehler("Keine gültige Empfängeradresse. Mit kontakt_suchen oder mails_suchen finden oder nachfragen.")
+            betreff = betreff or "(ohne Betreff)"
+            text = g("text")
+
+            async def senden() -> str:
+                await p.senden(an, betreff, text, antwort_auf)
+                return _json({"status": "gesendet", "an": an, "betreff": betreff})
+
+            gespraech.vorhaben = Vorhaben(f"Mail an {an}", senden, gespraech.runde)
+            return _json({"status": "Entwurf gespeichert, NICHT gesendet. Jetzt vorlesen und um Zustimmung bitten.", "an": an, "betreff": betreff})
+
+        if name == "bestaetigt_ausfuehren":
+            v: Vorhaben | None = gespraech.vorhaben
+            if v is None:
+                raise ToolFehler("Es ist nichts vorbereitet.")
+            if v.runde >= gespraech.runde:
+                raise ToolFehler("Der Nutzer hat noch nicht zugestimmt. Erst fragen und auf seine Antwort warten.")
+            gespraech.vorhaben = None
+            return await v.ausfuehren()
+
+        # --- Gedächtnis
+        if name == "merken" and self.gedaechtnis:
+            eid = await self.gedaechtnis.merken(g("text"))
+            return _json({"gemerkt": g("text"), "id": eid})
+        if name == "vergessen" and self.gedaechtnis:
+            await self.gedaechtnis.vergessen(g("id"))
+            return _json({"status": "vergessen"})
+
+        # --- Erinnerung
+        if name == "erinnerung":
+            wann = datetime.fromisoformat(g("wann"))
+            if wann.tzinfo is None:
+                wann = wann.replace(tzinfo=self.tz)
+            jetzt = datetime.now(self.tz)
+            if wann <= jetzt:
+                raise ToolFehler("Der Zeitpunkt liegt in der Vergangenheit.")
+            if self.push_spaeter and wann - jetzt < timedelta(days=3) - timedelta(minutes=5):
+                if await self.push_spaeter(g("text"), wann):
+                    return _json({"status": "Push-Erinnerung gestellt", "wann": f"{wann:%d.%m. %H:%M}"})
+            if k:
+                await k.eintragen(f"Erinnerung: {g('text')}", wann.strftime("%Y-%m-%dT%H:%M"),
+                                  (wann + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M"), erinnerung_min=0)
+                return _json({"status": "als Kalender-Erinnerung eingetragen", "wann": f"{wann:%d.%m. %H:%M}"})
+            raise ToolFehler("Erinnerungen gehen nur mit eingerichtetem ntfy (bis 3 Tage) oder Google Kalender.")
+
+        raise ToolFehler(f"Werkzeug {name} ist nicht eingerichtet.")
