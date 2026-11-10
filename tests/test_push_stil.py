@@ -128,7 +128,8 @@ def test_app_abo_und_nachschicken_bevorzugt_theo_app(tmp_path):
     apple = netz.an("web.push.apple.com")
     assert json.loads(entschluesseln(apple[0].content, priv, abo))["text"] == "Rezept: Pasta mit Zucchini"
     assert not netz.an("ntfy.sh")  # Theo-App hat Vorrang, ntfy nur als Ersatz
-    assert 'rel="manifest"' in seite and "Mitteilungen erlauben" in seite
+    assert 'rel="manifest"' in seite and "/app.js?v=" in seite
+    assert "Mitteilungen erlauben" in c.get("/app.js").text
 
 
 @pytest.mark.anyio

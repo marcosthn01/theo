@@ -247,3 +247,26 @@ def test_gedaechtnis_zeigt_auch_neuen_verbrauch(tmp_path):
     with TestClient(app) as c:
         v = c.get("/api/gedaechtnis", params={"key": TOKEN}).json()["verbrauch"]
     assert v == [{"artikel": "Kaffee", "zuletzt_leer": "2026-11-01", "mal_leer": 1}]
+
+
+def test_neue_app_bausteine(tmp_path):
+    app, _ = _app(FakeClaude([]), tmp_path)
+    with TestClient(app) as c:
+        seite = c.get("/app", params={"key": TOKEN}).text
+        assert "viewport-fit=cover" in seite and "maximum-scale=1" in seite and "/app.css?v=" in seite
+        assert c.get("/app.css").headers["content-type"].startswith("text/css")
+        assert "function senden" in c.get("/app.js").text
+        neu = c.post("/api/gedaechtnis", params={"key": TOKEN}, json={"text": "Ich trinke Hafermilch", "art": "fakt"}).json()
+        ged = c.get("/api/gedaechtnis", params={"key": TOKEN}).json()["eintraege"]
+        assert {"id": neu["id"], "art": "fakt", "text": "Ich trinke Hafermilch"} in ged
+        assert c.post("/api/aufgaben", params={"key": TOKEN}, json={"titel": "Brot"}).status_code == 400  # ohne Google
+        h = c.get("/api/heute", params={"key": TOKEN}).json()
+        assert h["name"] == "Marcos" and h["woche"] is None and h["google"] is False
+
+
+def test_termin_fuer_app():
+    from assistent.app import _termin_app
+    t = _termin_app({"id": "x", "zeit": "Di 10.11.2026 19:00–20:30", "titel": "Essen", "ort": "Luigi"})
+    assert t == {"id": "x", "datum": "2026-11-10", "von": "19:00", "bis": "20:30", "ganztag": False, "titel": "Essen",
+                 "ort": "Luigi", "kalender": ""}
+    assert _termin_app({"zeit": "Mi 11.11.2026 ganztägig", "titel": "Urlaub"})["ganztag"] is True

@@ -22,7 +22,7 @@ import time
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
@@ -42,7 +42,7 @@ from .einkauf import DateiListen, Einkauf, GoogleListen
 from .gedaechtnis import DateiGedaechtnis, GoogleGedaechtnis
 from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
-from .lernen import Lerner, art_von, mailstil_lernen
+from .lernen import Lerner, art_von, mailstil_lernen, mit_art
 from .planer import Planer, Verbrauch
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
@@ -267,6 +267,18 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
                    webpush=webpush, lern_client=client, kennenlernen=Speicherstand(ablage, "kennenlernen"))
 
 
+_TERMIN = re.compile(r"\w+ (\d{2})\.(\d{2})\.(\d{4})(?: (\d{2}:\d{2})–(\d{2}:\d{2}))?")
+
+
+def _termin_app(t: dict) -> dict:
+    """„Di 10.11.2026 19:00–20:00“ → Felder für die App."""
+    m = _TERMIN.match(t.get("zeit", ""))
+    datum = f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else ""
+    von, bis = (m.group(4) or "", m.group(5) or "") if m else ("", "")
+    return {"id": t.get("id", ""), "datum": datum, "von": von, "bis": bis, "ganztag": not von,
+            "titel": t.get("titel", ""), "ort": t.get("ort", ""), "kalender": t.get("kalender", "")}
+
+
 def _basis(s: Settings, request: Request) -> str:
     if s.adresse:
         return s.adresse.rstrip("/")
@@ -409,9 +421,15 @@ def create_app(
             p.assistent.gespraech.zuletzt = 0  # nächstes Mal frisch anfangen
             return await antworten("Gerne!")
 
+        # Siri wartet nur kurz; die Theo-App darf länger warten (?warten=90).
+        budget = s.siri_budget_s
+        try:
+            budget = max(budget, min(float(request.query_params.get("warten") or 0), 120))
+        except ValueError:
+            pass
         task = d.im_hintergrund(p.assistent.frage_geraet(text, kanal, standort, kann_senden=als_json, vorab=vorab))
         try:
-            antwort, aktion = await asyncio.wait_for(asyncio.shield(task), timeout=s.siri_budget_s)
+            antwort, aktion = await asyncio.wait_for(asyncio.shield(task), timeout=budget)
         except asyncio.TimeoutError:
             async def spaeter() -> None:
                 if not await d.nachschicken(p, (await task)[0]):
@@ -440,12 +458,21 @@ def create_app(
     async def apple_icon() -> FileResponse:
         return FileResponse(statisch / "apple-touch-icon.png", media_type="image/png")
 
+    @app.get("/app.css")
+    async def app_css() -> FileResponse:
+        return FileResponse(statisch / "app.css", media_type="text/css", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    @app.get("/app.js")
+    async def app_js() -> FileResponse:
+        return FileResponse(statisch / "app.js", media_type="application/javascript",
+                            headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
     @app.get("/manifest.webmanifest")
     async def manifest(request: Request) -> JSONResponse:
         p = person(request)
         return JSONResponse({
             "name": s.name, "short_name": s.name, "start_url": f"/app?key={quote(p.nutzer.token, safe='')}", "scope": "/",
-            "display": "standalone", "background_color": "#f6f5f2", "theme_color": "#2f6b4f", "lang": "de",
+            "display": "standalone", "background_color": "#f2f2f7", "theme_color": "#f2f2f7", "lang": "de",
             "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
                       {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
         }, media_type="application/manifest+json")
@@ -700,7 +727,7 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
         d: Dienste = request.app.state.d
         w = p.assistent.werkzeuge
         tz = ZoneInfo(s.zeitzone)
-        heute = datetime.now(tz).date().isoformat()
+        heute = datetime.now(tz).date()
 
         async def sicher(coro):
             try:
@@ -709,33 +736,71 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
                 log.info("Heute: %s", e)
                 return None
 
-        async def termine():
+        async def kalender():
             if not w.kalender:
                 return None
-            return [{"uhrzeit": (t["zeit"].split(" ")[2][:5] if "ganztägig" not in t["zeit"] else "ganzt."),
-                     "titel": t["titel"], "ort": t.get("ort", "")} for t in await w.kalender.termine(heute, heute)]
+            return [_termin_app(t) for t in await w.kalender.termine(heute.isoformat(), (heute + timedelta(days=6)).isoformat())]
 
         async def wetter():
             if not w.unterwegs or not (s.stadt or p.nutzer.zuhause):
                 return None
-            x = await w.unterwegs.wetter("", 1)
-            temp, _, rest = x["jetzt"].partition(",")
-            return {"temperatur": temp.split(" ")[0], "text": (x["tage"][0].split(": ", 1)[-1].split(", Sonne")[0] if x["tage"] else rest.strip())}
+            return await w.unterwegs.wetter_daten("")
 
         async def aufgaben():
             if not w.aufgaben:
                 return None
-            return [t for t in await w.aufgaben.offene() if t.get("faellig", heute) <= heute][:8]
+            offen = await w.aufgaben.offene()
+            for a in offen:
+                a["ueberfaellig"] = bool(a.get("faellig") and a["faellig"] < heute.isoformat())
+            return [a for a in offen if a.get("faellig", heute.isoformat()) <= heute.isoformat()][:12]
 
         async def geplant():
-            return [{"wann": datetime.fromisoformat(x["wann"]).strftime("%d.%m. %H:%M"), "text": x["text"]}
-                    for x in (await w.planer.offene(p.nutzer.id))[:5]] if w.planer else []
+            return [{"id": x["id"], "wann": x["wann"], "text": x["text"], "typ": x.get("typ", "")}
+                    for x in (await w.planer.offene(p.nutzer.id))[:6]] if w.planer else []
 
-        t, we, pu, au, li, ge = await asyncio.gather(
-            sicher(termine()), sicher(wetter()), sicher(w.puls.heute()) if w.puls else sicher(asyncio.sleep(0)),
+        k, we, pu, au, li, ge = await asyncio.gather(
+            sicher(kalender()), sicher(wetter()), sicher(w.puls.kennzahlen()) if w.puls else sicher(asyncio.sleep(0)),
             sicher(aufgaben()), sicher(d.einkauf.uebersicht()), sicher(geplant()),
         )
-        return {"termine": t, "wetter": we, "puls": pu, "aufgaben": au, "listen": li or {}, "geplant": ge or []}
+        termine = None if k is None else [t for t in k if t["datum"] == heute.isoformat()]
+        woche = None if k is None else [t for t in k if t["datum"] != heute.isoformat()][:12]
+        return {"name": p.nutzer.name, "termine": termine, "woche": woche, "wetter": we, "puls": pu,
+                "aufgaben": au, "listen": li or {}, "geplant": ge or [], "google": p.google_verbunden}
+
+    @app.post("/api/aufgaben")
+    async def api_aufgabe_neu(request: Request) -> dict:
+        p = person(request)
+        w = p.assistent.werkzeuge
+        if not w.aufgaben:
+            raise HTTPException(400, "Google ist nicht verbunden.")
+        daten = await request.json()
+        titel = str(daten.get("titel", "")).strip()
+        if not titel:
+            raise HTTPException(400, "Titel fehlt.")
+        faellig = str(daten.get("faellig") or datetime.now(ZoneInfo(s.zeitzone)).date().isoformat())
+        return await w.aufgaben.neu(titel, faellig=faellig)
+
+    @app.post("/api/aufgaben/erledigt")
+    async def api_aufgabe_erledigt(request: Request) -> dict:
+        p = person(request)
+        w = p.assistent.werkzeuge
+        if not w.aufgaben:
+            raise HTTPException(400, "Google ist nicht verbunden.")
+        await w.aufgaben.erledigt(str((await request.json())["id"]))
+        return {"ok": True}
+
+    @app.post("/api/gedaechtnis")
+    async def api_gedaechtnis_neu(request: Request) -> dict:
+        p = person(request)
+        w = p.assistent.werkzeuge
+        daten = await request.json()
+        text = str(daten.get("text", "")).strip()
+        if not text or not w.gedaechtnis:
+            raise HTTPException(400, "Text fehlt.")
+        art = str(daten.get("art") or "fakt")
+        eid = await w.gedaechtnis.merken(mit_art(art, text))
+        p.assistent.gespraech.zuletzt = 0  # nächstes Gespräch kennt es schon
+        return {"id": eid, "art": art, "text": text}
 
     @app.get("/api/gedaechtnis")
     async def api_gedaechtnis(request: Request) -> dict:

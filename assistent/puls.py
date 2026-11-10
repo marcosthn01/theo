@@ -91,10 +91,27 @@ class Puls:
         self.url = url.rstrip("/") + "/" + dateiname(passwort)
         self.passwort = passwort
 
-    async def heute(self) -> dict:
+    async def _roh(self) -> dict:
         r = await self.http.get(self.url, timeout=15, headers={"Cache-Control": "no-cache"})
         if r.status_code == 404:
             raise PulsFehler("Puls-Datei nicht gefunden – PULS_URL/PULS_PASSWORT prüfen oder Puls einmal öffnen.")
         if r.status_code >= 400:
             raise PulsFehler(f"Puls nicht erreichbar ({r.status_code}).")
-        return zusammenfassen(entschluesseln(r.json(), self.passwort))
+        return entschluesseln(r.json(), self.passwort)
+
+    async def heute(self) -> dict:
+        return zusammenfassen(await self._roh())
+
+    async def kennzahlen(self) -> dict:
+        """Zahlen für die App (Ringe & Kacheln) plus die lesbare Zusammenfassung."""
+        d = await self._roh()
+        plan = d.get("plan") or {}
+        return {
+            "recovery": d.get("recovery"), "zone": d.get("zone"), "schlaf": d.get("sleep"),
+            "schlaf_min": d.get("sleepMin"), "bedarf_min": d.get("needMin"), "strain": d.get("strain"),
+            "ziel": d.get("target"), "hrv": d.get("hrv"), "hrv_normal": d.get("hrvBase"), "ruhepuls": d.get("rhr"),
+            "ruhepuls_normal": d.get("rhrBase"), "schritte": d.get("steps"), "schritt_ziel": d.get("stepGoal"),
+            "body_battery": d.get("bb"), "training": " – ".join(x for x in (plan.get("title"), plan.get("sub")) if x),
+            "infekt": (d.get("ill") or {}).get("label") if (d.get("ill") or {}).get("level") else "",
+            "schlafenszeit": d.get("bed") or "", "text": zusammenfassen(d),
+        }

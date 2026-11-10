@@ -199,6 +199,43 @@ class Unterwegs:
             "tage": tage_out,
         }
 
+    async def wetter_daten(self, ort: str = "") -> dict:
+        """Strukturiert für die App: jetzt, die nächsten Stunden und die nächsten Tage."""
+        lat, lon, name = await self.verorten(ort)
+        r = await self._get(
+            OPEN_METEO,
+            params={
+                "latitude": lat, "longitude": lon, "timezone": self.tz_name, "forecast_days": 6,
+                "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",
+                "hourly": "temperature_2m,precipitation_probability,weather_code,is_day",
+                "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+            },
+        )
+        d = r.json()
+        c, h, dd = d.get("current", {}), d.get("hourly", {}), d.get("daily", {})
+        jetzt = datetime.now(self.tz).replace(tzinfo=None, minute=0, second=0, microsecond=0)
+        stunden = []
+        for i, zeit in enumerate(h.get("time", [])):
+            t = datetime.fromisoformat(zeit)
+            if t < jetzt or len(stunden) >= 12:
+                continue
+            stunden.append({"zeit": "Jetzt" if t == jetzt else f"{t:%H}", "temp": round(h["temperature_2m"][i]),
+                            "code": h["weather_code"][i], "regen": h["precipitation_probability"][i] or 0,
+                            "tag": bool(h.get("is_day", [1] * (i + 1))[i])})
+        tage = [{"datum": datum, "min": round(dd["temperature_2m_min"][i]), "max": round(dd["temperature_2m_max"][i]),
+                 "code": dd["weather_code"][i], "regen": dd["precipitation_probability_max"][i] or 0}
+                for i, datum in enumerate(dd.get("time", []))]
+        code = c.get("weather_code")
+        return {
+            "ort": name.split(",")[0], "temp": round(c.get("temperature_2m", 0)),
+            "gefuehlt": round(c.get("apparent_temperature", 0)), "code": code, "text": WETTER_CODES.get(code, ""),
+            "wind": round(c.get("wind_speed_10m", 0)), "tag": bool(c.get("is_day", 1)),
+            "max": tage[0]["max"] if tage else None, "min": tage[0]["min"] if tage else None,
+            "regen": tage[0]["regen"] if tage else 0,
+            "sonnenaufgang": (dd.get("sunrise") or [""])[0][-5:], "sonnenuntergang": (dd.get("sunset") or [""])[0][-5:],
+            "stunden": stunden, "tage": tage,
+        }
+
     # ------------------------------------------------------------------ Fahrzeit
 
     async def fahrzeit(self, von: str, nach: str, mit: str = "auto") -> dict:
