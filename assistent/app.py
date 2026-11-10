@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import re
 import json
 import logging
 import secrets
@@ -347,11 +348,13 @@ def create_app(
             raise HTTPException(401, "Falscher Schlüssel.")
         return p
 
-    @app.get("/", response_class=PlainTextResponse)
-    async def status(request: Request) -> str:
+    @app.get("/")
+    async def status(request: Request) -> Response:
         # Der Wachhalte-Ping (cron-job.org) wärmt gleich alles vor.
         request.app.state.d.im_hintergrund(request.app.state.d.vorwaermen())
-        return f"{s.name} läuft."
+        if "text/html" in request.headers.get("accept", ""):
+            return HTMLResponse(seiten.start(assistent=s.name))  # im Browser: Schlüssel eingeben
+        return PlainTextResponse(f"{s.name} läuft.")
 
     # ------------------------------------------------------------------ Siri / Garmin
 
@@ -772,12 +775,18 @@ def create_app(
     @app.exception_handler(StarletteHTTPException)
     async def nicht_gefunden(request: Request, exc: StarletteHTTPException):
         if exc.status_code == 404:
-            # Am iPhone wird gern „/Einrichten“ draus – Groß-/Kleinschreibung einfach korrigieren.
-            klein = request.url.path.lower().rstrip("/") or "/"
+            # Tippfehler in der Adresse verzeihen: „//einrichten“, „/Einrichten“, „/einrichten/SCHLÜSSEL“.
+            roh = re.sub(r"/{2,}", "/", request.url.path)
+            klein = roh.lower().rstrip("/") or "/"
             pfade = {getattr(r, "path", "") for r in request.app.routes}
-            if klein != request.url.path and klein in pfade:
-                ziel = klein + (f"?{request.url.query}" if request.url.query else "")
-                return RedirectResponse(ziel, status_code=307)
+            query = request.url.query
+            if klein not in pfade:
+                teile = roh.strip("/").split("/", 1)
+                if len(teile) == 2 and f"/{teile[0].lower()}" in pfade and "key=" not in query:
+                    klein = f"/{teile[0].lower()}"
+                    query = "key=" + quote(teile[1], safe="") + (f"&{query}" if query else "")
+            if klein in pfade and (klein != request.url.path or query != request.url.query):
+                return RedirectResponse(klein + (f"?{query}" if query else ""), status_code=307)
             if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
                 return HTMLResponse(seiten.fehler(
                     "Diese Seite gibt es nicht. Prüf die Adresse – z. B. …/einrichten?key=DEIN-SCHLÜSSEL (alles klein)."), 404)

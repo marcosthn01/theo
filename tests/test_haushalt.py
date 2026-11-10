@@ -160,3 +160,14 @@ def test_schluessel_mit_plus_zeichen_im_link(tmp_path):
         r = c.get("/einrichten?key=Ab+c/d3f=Gh+ij")
         assert r.status_code == 200 and "Theo einrichten" in r.text
         assert c.get("/einrichten", params={"key": token}).status_code == 200
+
+
+def test_tippfehler_in_der_adresse_und_startseite(tmp_path):
+    app, _ = _app(FakeClaude([]), tmp_path)
+    with TestClient(app) as c:
+        assert "Theo einrichten" in c.get(f"http://testserver//einrichten?key={TOKEN}").text  # doppelter Schrägstrich
+        assert "Theo einrichten" in c.get(f"/Einrichten/?key={TOKEN}").text
+        assert "Theo einrichten" in c.get(f"/einrichten/{TOKEN}").text  # Schlüssel als Pfad
+        start = c.get("/", headers={"accept": "text/html"})
+        assert "Dein Schlüssel" in start.text and "/einrichten?key=" in start.text
+        assert c.get("/").text == "Theo läuft."  # Wachhalte-Ping bekommt weiter Text

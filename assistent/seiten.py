@@ -161,6 +161,22 @@ diesen Wert {wem} als <b>{escape(variable)}</b> eintragen.</p><div class="karte"
     return _seite("Google verbunden", inhalt)
 
 
+def start(*, assistent: str) -> str:
+    """Startseite: Schlüssel einfügen statt Links zusammenbauen."""
+    a = escape(assistent)
+    inhalt = f"""<h1>{a} läuft ✓</h1><p class="leise">Füg deinen Schlüssel ein – dann geht's direkt zu deiner Einrichtung.
+Den Schlüssel findest du bei Render → Dienst „theo“ → Environment → ASSISTENT_TOKEN (Auge antippen).</p>
+<div class="karte"><form id="f"><label for="k"><b>Dein Schlüssel</b></label>
+<input type="text" id="k" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="hier einfügen"
+style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--rand);background:var(--bg);color:var(--text);font-size:16px;margin-top:8px">
+<button class="knopf" type="submit" style="margin-top:12px">Weiter</button>
+<p class="leise" id="hinweis"></p></form></div>"""
+    js = """document.getElementById('f').onsubmit=e=>{e.preventDefault();const k=document.getElementById('k').value.trim();
+if(!k){document.getElementById('hinweis').textContent='Bitte zuerst den Schlüssel einfügen.';return}
+location.href='/einrichten?key='+encodeURIComponent(k)};"""
+    return _seite(assistent, inhalt, js)
+
+
 def fehler(text: str) -> str:
     return _seite("Fehler", f"<h1>Hoppla</h1><div class='karte'><p>{escape(text)}</p></div>")
 
