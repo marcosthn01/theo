@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import Protocol
@@ -129,22 +130,37 @@ class DateiListen:
 
 
 class Einkauf:
+    CACHE_S = 300  # Übersicht 5 Minuten zwischenspeichern; eigene Änderungen leeren den Speicher sofort
+
     def __init__(self, speicher: ListenSpeicher, shop_suche: dict[str, str] | None = None):
         self.s = speicher
         self.shop_suche = shop_suche or SHOP_SUCHE
+        self._cache: tuple[float, dict[str, list[dict]]] | None = None
 
-    async def uebersicht(self) -> dict[str, list[str]]:
-        namen = [n for n in await self.s.namen() if n == PRAEFIX or n.startswith(PRAEFIX + " ")]
-        inhalte = await asyncio.gather(*(self.s.eintraege(n) for n in namen))
-        return {n: [e["titel"] for e in inhalt] for n, inhalt in zip(namen, inhalte)}
+    def _geaendert(self) -> None:
+        self._cache = None
 
     async def details(self) -> dict[str, list[dict]]:
-        """Für die Listen-Seite: alle Einkaufslisten mit IDs."""
+        """Alle Einkaufslisten mit IDs (zwischengespeichert, damit Theo am Gesprächsanfang nicht warten muss)."""
+        if self._cache and time.monotonic() - self._cache[0] < self.CACHE_S:
+            return {k: list(v) for k, v in self._cache[1].items()}
         namen = [n for n in await self.s.namen() if n == PRAEFIX or n.startswith(PRAEFIX + " ")]
         inhalte = await asyncio.gather(*(self.s.eintraege(n) for n in namen))
-        return dict(zip(namen, inhalte))
+        daten = dict(zip(namen, inhalte))
+        self._cache = (time.monotonic(), daten)
+        return {k: list(v) for k, v in daten.items()}
+
+    async def uebersicht(self) -> dict[str, list[str]]:
+        return {n: [e["titel"] for e in inhalt] for n, inhalt in (await self.details()).items()}
+
+    async def vorwaermen(self) -> None:
+        try:
+            await self.details()
+        except Exception:
+            pass
 
     async def abhaken_id(self, liste: str, eintrag_id: str) -> None:
+        self._geaendert()
         await self.s.abhaken(liste, eintrag_id)
 
     async def hinzufuegen(self, laden: str, artikel: list[str]) -> dict:
@@ -159,6 +175,7 @@ class Einkauf:
                 schon.append(a)
                 continue
             neu.append(a)
+        self._geaendert()
         for a in neu:  # nacheinander, damit die Reihenfolge stimmt
             await self.s.hinzufuegen(liste, a)
         return {"liste": liste, "hinzugefuegt": neu, "stand_schon_drauf": schon}
@@ -172,6 +189,7 @@ class Einkauf:
     async def abhaken(self, laden: str, artikel: list[str]) -> dict:
         liste = listenname(laden)
         offen = await self.s.eintraege(liste)
+        self._geaendert()
         erledigt, fehlt = [], []
         for a in artikel:
             treffer = next((e for e in offen if _gleich(str(a), e["titel"])), None) or next(

@@ -19,7 +19,7 @@ def anyio_backend():
 
 
 class FakeStimme(Stimme):
-    async def _edge(self, text):
+    async def _edge(self, text, stimme):
         return b"ID3-mp3:" + text.encode()
 
 
@@ -110,16 +110,68 @@ async def test_stimmen_anbieter():
         return httpx.Response(200, content=b"mp3")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        assert await Stimme(http, "openai").sprechen("Hallo") == b"mp3"
-        assert await Stimme(http, "elevenlabs", "abc").sprechen("Hallo") == b"mp3"
-        assert await Stimme(http, "aus").sprechen("Hallo") is None
+        assert await Stimme(http, "auto", openai_key="k").sprechen("Hallo") == b"mp3"
+        assert await Stimme(http, "elevenlabs", elevenlabs_key="k", stimmen={"elevenlabs": "abc"}).sprechen("Hallo") == b"mp3"
+        assert await Stimme(http, "aus", openai_key="k").sprechen("Hallo") is None
     oa = json.loads(aufrufe[0].content)
     assert oa["model"] == "gpt-4o-mini-tts" and oa["voice"] == "ash" and "Deutsch" in oa["instructions"]
     assert str(aufrufe[1].url).startswith("https://api.elevenlabs.io/v1/text-to-speech/abc")
 
-    async def kaputt(text):
+    async def kaputt(text, stimme):
         raise RuntimeError("weg")
 
-    s = Stimme(None, "edge")
+    async def edge(text, stimme):
+        return b"edge:" + stimme.encode()
+
+    # OpenAI fällt aus → automatisch Edge
+    s = Stimme(None, "auto", openai_key="k")
+    assert s.reihenfolge == ["openai", "edge"]
+    s._openai, s._edge = kaputt, edge
+    assert await s.sprechen("Hallo") == b"edge:de-DE-FlorianMultilingualNeural"
+    # alles kaputt → None, dann liest Siri
     s._edge = kaputt
-    assert await s.sprechen("Hallo") is None  # Fehler → Siri liest vor
+    assert await s.sprechen("Hallo") is None
+    assert Stimme(None, "auto").reihenfolge == ["edge"]
+
+
+def test_schnellweg_ohne_zweite_claude_runde_und_stimme_parallel(tmp_path):
+    claude = FakeClaude([
+        antwort(text("Steht auf der Rewe-Liste."), tool("einkauf_hinzufuegen", {"laden": "Rewe", "artikel": ["Tomaten"]})),
+        antwort(text("Und morgen 12 Grad.")),
+    ])
+    app, _ = _app(claude, tmp_path)
+    with TestClient(app) as c:
+        app.state.d.stimme.__class__ = FakeStimme
+        r = _json_frage(c, "Tomaten auf die Rewe-Liste").json()
+        assert r["antwort"] == "Steht auf der Rewe-Liste."
+        assert c.get(r["audio"].replace("https://theo.example", "")).content == b"ID3-mp3:Steht auf der Rewe-Liste."
+        assert len(claude.anfragen) == 1  # keine zweite Runde
+        assert c.get("/api/listen", params={"key": TOKEN}).json()["Einkauf Rewe"][0]["titel"] == "Tomaten"
+        # Gespräch geht normal weiter, Werkzeugergebnis steht im Verlauf
+        _json_frage(c, "Und das Wetter morgen?")
+    verlauf = claude.anfragen[1]["messages"]
+    assert verlauf[-2]["content"][0]["type"] == "tool_result"
+
+
+def test_schnellweg_nicht_bei_fehler(tmp_path):
+    claude = FakeClaude([
+        antwort(text("Ist im Kalender."), tool("termin_eintragen", {"titel": "Essen", "start": "2026-11-12T19:00"})),
+        antwort(text("Kalender ist noch nicht verbunden.")),
+    ])
+    app, _ = _app(claude, tmp_path, stimme="aus")  # ohne Google → Werkzeug fehlt → Fehler
+    with TestClient(app) as c:
+        r = _json_frage(c, "Trag Essen ein").json()
+    assert r["antwort"] == "Kalender ist noch nicht verbunden." and len(claude.anfragen) == 2
+
+
+def test_stimme_probehoeren_und_vorwaermen(tmp_path):
+    app, _ = _app(FakeClaude([]), tmp_path)
+    with TestClient(app) as c:
+        app.state.d.stimme.__class__ = FakeStimme
+        r = c.get("/stimme/probe", params={"key": TOKEN, "anbieter": "edge", "stimme": "de-DE-ConradNeural"})
+        assert r.status_code == 200 and r.content.startswith(b"ID3-mp3:Hey, ich bin Theo")
+        assert c.get("/stimme/probe", params={"key": TOKEN, "anbieter": "openai"}).status_code == 502
+        assert c.get("/stimme/probe", params={"key": "x", "anbieter": "edge"}).status_code == 401
+        v = c.get("/verwaltung", params={"key": TOKEN}).text
+        assert "Edge (kostenlos)" in v and "EDGE_STIMME=de-DE-ConradNeural" in v and "OPENAI_API_KEY" in v
+        assert c.get("/").text == "Theo läuft."

@@ -35,7 +35,7 @@ from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
-from .stimme import Stimme
+from .stimme import AUSWAHL, Stimme
 from .tools import Werkzeuge
 from .unterwegs import Unterwegs
 
@@ -97,6 +97,17 @@ class Dienste:
     def fuer_nummer(self, nummer: str) -> Person | None:
         z = nur_ziffern(nummer)
         return next((p for p in self.personen.values() if z and nur_ziffern(p.nutzer.whatsapp_nummer) == z), None)
+
+    async def vorwaermen(self) -> None:
+        """Hält Listen, Gedächtnis und Google-Anmeldung warm, damit die erste Frage sofort geht."""
+        aufgaben = [self.einkauf.vorwaermen()]
+        for p in self.personen.values():
+            w = p.assistent.werkzeuge
+            if w.gedaechtnis:
+                aufgaben.append(w.gedaechtnis.alle())
+            if w.kalender:
+                aufgaben.append(w.kalender.g._access_token())
+        await asyncio.gather(*aufgaben, return_exceptions=True)
 
     def im_hintergrund(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
@@ -168,8 +179,9 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             zeitzone=s.zeitzone, nutzername=n.name, mitbewohner=andere, gespraech_minuten=s.gespraech_minuten,
         )
         personen[n.id] = Person(n, assistent, ntfy, google_ok)
-    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf,
-                   stimme=Stimme(http, s.stimme, s.stimme_name))
+    stimme = Stimme(http, s.stimme, openai_key=s.openai_key, elevenlabs_key=s.elevenlabs_key,
+                    stimmen={"openai": s.openai_stimme, "elevenlabs": s.elevenlabs_stimme, "edge": s.edge_stimme})
+    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, stimme=stimme)
 
 
 def _basis(s: Settings, request: Request) -> str:
@@ -242,7 +254,9 @@ def create_app(
         return p
 
     @app.get("/", response_class=PlainTextResponse)
-    async def status() -> str:
+    async def status(request: Request) -> str:
+        # Der Wachhalte-Ping (cron-job.org) wärmt gleich alles vor.
+        request.app.state.d.im_hintergrund(request.app.state.d.vorwaermen())
         return f"{s.name} läuft."
 
     # ------------------------------------------------------------------ Siri / Garmin
@@ -262,12 +276,18 @@ def create_app(
         standort = _standort(daten.get("standort", request.query_params.get("standort", "")))
         als_json = request.query_params.get("format") == "json" or daten.get("format") == "json"
 
+        vorab_stimme: dict[str, asyncio.Task] = {}
+
+        def vorab(t: str) -> None:
+            if als_json and d.stimme and d.stimme.aktiv and t not in vorab_stimme:
+                vorab_stimme[t] = d.im_hintergrund(d.stimme.sprechen(t))
+
         async def antworten(antwort: str, aktion: dict | None = None, weiter: bool = False) -> Response:
             if not als_json:
                 return PlainTextResponse(antwort)
             audio = ""
             if d.stimme and d.stimme.aktiv:
-                mp3 = await d.stimme.sprechen(antwort)
+                mp3 = await (vorab_stimme.get(antwort) or d.stimme.sprechen(antwort))
                 if mp3:
                     audio = f"{_basis(s, request)}/audio/{d.stimme.ablegen(mp3)}.mp3"
             aktion = aktion or {}
@@ -286,7 +306,7 @@ def create_app(
             p.assistent.gespraech.zuletzt = 0  # nächstes Mal frisch anfangen
             return await antworten("Gerne!")
 
-        task = d.im_hintergrund(p.assistent.frage_geraet(text, kanal, standort, kann_senden=als_json))
+        task = d.im_hintergrund(p.assistent.frage_geraet(text, kanal, standort, kann_senden=als_json, vorab=vorab))
         try:
             antwort, aktion = await asyncio.wait_for(asyncio.shield(task), timeout=s.siri_budget_s)
         except asyncio.TimeoutError:
@@ -300,6 +320,19 @@ def create_app(
             return await antworten("Das dauert etwas länger. Frag mich gleich nochmal mit: und?")
         weiter = antwort.rstrip().endswith("?") or s.gespraechsmodus
         return await antworten(antwort, aktion, weiter=weiter and not aktion)
+
+    @app.get("/stimme/probe")
+    async def stimme_probe(request: Request) -> Response:
+        """Zum Probehören auf der Übersichtsseite."""
+        person(request)
+        d: Dienste = request.app.state.d
+        q = request.query_params
+        text = q.get("text") or (f"Hey, ich bin {s.name}. Klar, mach ich – Tomaten stehen auf der Rewe-Liste, "
+                                 "und um sieben hast du Essen mit Jenny. Sonst noch was?")
+        mp3 = await d.stimme.einzeln(q.get("anbieter", ""), text[:300], q.get("stimme", ""), timeout=15)
+        if not mp3:
+            raise HTTPException(502, "Diese Stimme geht gerade nicht (Schlüssel oder Name prüfen).")
+        return Response(mp3, media_type="audio/mpeg")
 
     @app.get("/audio/{aid}.mp3")
     async def audio(aid: str, request: Request) -> Response:
@@ -365,7 +398,17 @@ def create_app(
                             "eintragen – dann geht die Einrichtung für andere mit einem Tipp.")
         if len(d.personen) == 1:
             hinweise.append("Weitere Personen: ASSISTENT_WEITERE_NUTZER=Jenny eintragen.")
-        return seiten.verwaltung(assistent=s.name, basis=_basis(s, request), personen=liste, hinweise=hinweise)
+        st = d.stimme
+        stimmen = [
+            {"anbieter": a, "aktiv": st.hat_zugang(a), "gewaehlt": st.stimmen[a], "haupt": st.haupt == a,
+             "variable": {"openai": "OPENAI_STIMME", "elevenlabs": "ELEVENLABS_STIMME", "edge": "EDGE_STIMME"}[a],
+             "auswahl": AUSWAHL[a]}
+            for a in ("openai", "elevenlabs", "edge")
+        ]
+        if not s.openai_key:
+            hinweise.append("Stimme wie bei ChatGPT: OPENAI_API_KEY eintragen (ca. 1–2 € im Monat), dann unten probehören.")
+        return seiten.verwaltung(assistent=s.name, basis=_basis(s, request), personen=liste, hinweise=hinweise,
+                                 stimmen=stimmen, token=p.nutzer.token)
 
     @app.get("/listen", response_class=HTMLResponse)
     async def listen_seite(request: Request) -> str:

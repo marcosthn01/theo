@@ -68,7 +68,7 @@ class Settings:
     nutzername: str = field(default_factory=lambda: _env("ASSISTENT_NUTZERNAME"))
     daten_ordner: str = field(default_factory=lambda: _env("ASSISTENT_DATEN", "daten"))
     # Wie lange Siri höchstens auf eine Antwort wartet, bevor sie nachgeschickt wird.
-    siri_budget_s: float = field(default_factory=lambda: float(_env("ASSISTENT_SIRI_SEKUNDEN", "20")))
+    siri_budget_s: float = field(default_factory=lambda: float(_env("ASSISTENT_SIRI_SEKUNDEN", "12")))
     # Nach so vielen Minuten Pause beginnt ein neues Gespräch.
     gespraech_minuten: float = field(default_factory=lambda: float(_env("ASSISTENT_GESPRAECH_MINUTEN", "10")))
     oepnv_api: str = field(default_factory=lambda: _env("ASSISTENT_OEPNV_API", "https://v6.db.transport.rest"))
@@ -79,8 +79,12 @@ class Settings:
     # Weitere Personen, z. B. "Jenny" oder "Jenny, Oma". Ihre Einstellungen: JENNY_GOOGLE_REFRESH_TOKEN usw.
     weitere_nutzer: str = field(default_factory=lambda: _env("ASSISTENT_WEITERE_NUTZER"))
     # Stimme: edge (gratis), openai, elevenlabs oder aus (dann liest Siri vor)
-    stimme: str = field(default_factory=lambda: _env("ASSISTENT_STIMME", "edge"))
-    stimme_name: str = field(default_factory=lambda: _env("ASSISTENT_STIMME_NAME"))
+    stimme: str = field(default_factory=lambda: _env("ASSISTENT_STIMME", "auto"))
+    openai_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY"))
+    elevenlabs_key: str = field(default_factory=lambda: _env("ELEVENLABS_API_KEY"))
+    openai_stimme: str = field(default_factory=lambda: _env("OPENAI_STIMME"))
+    elevenlabs_stimme: str = field(default_factory=lambda: _env("ELEVENLABS_STIMME"))
+    edge_stimme: str = field(default_factory=lambda: _env("EDGE_STIMME"))
     # Gesprächsmodus: nach jeder Antwort hört Theo wieder zu, bis du „danke“ o. Ä. sagst
     gespraechsmodus: bool = field(default_factory=lambda: _flag("ASSISTENT_GESPRAECHSMODUS", True))
     puls_url: str = field(default_factory=lambda: _env("PULS_URL"))

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from datetime import date
 from pathlib import Path
@@ -55,20 +56,28 @@ class GoogleGedaechtnis:
     def __init__(self, aufgaben: Aufgaben, listenname: str):
         self.a = aufgaben
         self.liste = listenname
+        self._cache: tuple[float, list[dict]] | None = None
 
     async def alle(self) -> list[dict]:
+        if self._cache and time.monotonic() - self._cache[0] < 600:
+            return list(self._cache[1])
         try:
             await self.a.liste_id(self.liste)
         except ValueError:
-            return []  # Liste gibt es noch nicht
-        return [
-            {"id": t["id"], "text": t["titel"] + (f" ({t['notiz']})" if t.get("notiz") else "")}
-            for t in await self.a.offene(self.liste)
-        ]
+            eintraege: list[dict] = []  # Liste gibt es noch nicht
+        else:
+            eintraege = [
+                {"id": t["id"], "text": t["titel"] + (f" ({t['notiz']})" if t.get("notiz") else "")}
+                for t in await self.a.offene(self.liste)
+            ]
+        self._cache = (time.monotonic(), eintraege)
+        return list(eintraege)
 
     async def merken(self, text: str) -> str:
+        self._cache = None
         t = await self.a.neu(text, liste=self.liste, notiz=f"gemerkt am {date.today():%d.%m.%Y}", anlegen=True)
         return t["id"]
 
     async def vergessen(self, eid: str) -> None:
+        self._cache = None
         await self.a.loeschen(eid, liste=self.liste)

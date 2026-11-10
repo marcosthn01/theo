@@ -101,7 +101,8 @@ catch(e){{a.textContent='Fehler: '+e}}}}"""
     return _seite(f"{assistent} einrichten", "".join(teile), js)
 
 
-def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: list[str]) -> str:
+def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: list[str],
+               stimmen: list[dict] | None = None, token: str = "") -> str:
     a = escape(assistent)
     teile = [f"<h1>{a} – Übersicht</h1><p class='leise'>Nur für dich. Schick jeder Person ihren eigenen Einrichtungs-Link.</p>"]
     for i, p in enumerate(personen):
@@ -114,7 +115,24 @@ def verwaltung(*, assistent: str, basis: str, personen: list[dict], hinweise: li
 {json.dumps(f"Hier richtest du {assistent} auf deinem iPhone ein:")},{json.dumps(link)})'>Link schicken</button></div>""")
     if hinweise:
         teile.append('<div class="karte"><h2>Noch offen</h2><ol>' + "".join(f"<li>{h}</li>" for h in hinweise) + "</ol></div>")
-    return _seite(f"{assistent} – Übersicht", "".join(teile))
+    namen = {"openai": "OpenAI (wie ChatGPT)", "elevenlabs": "ElevenLabs", "edge": "Edge (kostenlos)"}
+    for st in stimmen or []:
+        if not st["aktiv"]:
+            continue
+        zeilen = []
+        for wert, beschreibung in st["auswahl"]:
+            src = f"{basis}/stimme/probe?key={token}&anbieter={st['anbieter']}&stimme={wert}"
+            gewaehlt = " <span class='ok'>✓ eingestellt</span>" if wert == st["gewaehlt"] else ""
+            zeilen.append(f"<div class='zeile'><label><b>{escape(beschreibung)}</b>{gewaehlt}<br>"
+                          f"<span class='leise'>{escape(st['variable'])}={escape(wert)}</span></label>"
+                          f"<button class='knopf zweit' onclick=\"hoeren(this,'{escape(src)}')\">▶︎</button></div>")
+        kopf = namen[st["anbieter"]] + (" – <span class='ok'>wird benutzt</span>" if st["haupt"] else "")
+        teile.append(f"<div class='karte'><h2>Stimme: {kopf}</h2><p class='leise'>Antippen zum Probehören. "
+                     f"Gefällt dir eine, die Zeile bei Render als Variable eintragen.</p>{''.join(zeilen)}</div>")
+    js = """let spieler;function hoeren(btn,src){if(spieler)spieler.pause();btn.textContent='…';spieler=new Audio(src);
+spieler.onplaying=()=>btn.textContent='❚❚';spieler.onended=()=>btn.textContent='▶︎';
+spieler.onerror=()=>{btn.textContent='✗'};spieler.play().catch(()=>{btn.textContent='✗'})}"""
+    return _seite(f"{assistent} – Übersicht", "".join(teile), js)
 
 
 def google_fertig(*, assistent: str, person: str, variable: str, wert: str, ist_haupt: bool, hauptnutzer: str) -> str:

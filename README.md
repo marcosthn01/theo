@@ -86,22 +86,32 @@ sein, und diesen Chat braucht Theo auch nicht. Die ganze Einrichtung geht am Han
 
 ## Die Stimme
 
-Statt der Siri-Stimme spricht Theo mit einer natürlichen, neuronalen Stimme. Voreingestellt ist
-`ASSISTENT_STIMME=edge`, eine kostenlose Stimme ohne Konto (Microsoft-Edge-Vorlesestimmen). Sie ist
-inoffiziell, kann also irgendwann wegfallen, dann liest automatisch Siri. Andere Stimmen stellst
-du mit `ASSISTENT_STIMME_NAME` ein, z. B. `de-DE-SeraphinaMultilingualNeural` (weiblich) oder
-`de-DE-ConradNeural`.
+Theo spricht mit einer natürlichen Stimme statt mit Siri. `ASSISTENT_STIMME=auto` (Standard) nimmt
+die beste eingerichtete Stimme. Fällt eine aus, springt automatisch die nächste ein, zur Not liest
+Siri.
 
-| `ASSISTENT_STIMME` | Klang | Kosten |
-|---|---|---|
-| `edge` (Standard) | gut, natürlich | kostenlos |
-| `openai` (+ `OPENAI_API_KEY`) | sehr natürlich, mit Betonung | ca. 1–2 Cent pro Minute Sprache |
-| `elevenlabs` (+ `ELEVENLABS_API_KEY`) | am menschlichsten | ca. 10.000 Zeichen/Monat gratis, danach ab 5 $/Monat |
-| `aus` | Siri-Stimme | kostenlos |
+| Stimme | Klang | Kosten | Einrichten |
+|---|---|---|---|
+| **OpenAI** (empfohlen) | die Stimmen aus dem ChatGPT-Sprachmodus, klingt wie ein Mensch | ca. 1–2 € im Monat | `OPENAI_API_KEY` |
+| ElevenLabs | ebenfalls sehr menschlich | Gratis-Kontingent reicht für ca. 5 Antworten am Tag, danach ab 5 $/Monat | `ELEVENLABS_API_KEY` |
+| Edge | gut, aber hörbar eine Vorlesestimme | kostenlos | nichts, ist immer dabei |
 
-Für lange, frei fließende Gespräche ist auch der **Sprachmodus in der Claude-App** gut. Der ist in
-deinem Abo enthalten. Theo ist für schnelle Aufträge nebenbei gedacht: per Siri, Uhr oder Brille,
-mit Listen, Aufgaben, Puls und WhatsApp.
+**Probehören:** Auf deiner Übersichtsseite (`/verwaltung`) kannst du alle Stimmen antippen und
+anhören. Die passende Zeile, z. B. `OPENAI_STIMME=cedar`, trägst du dann bei Render ein.
+
+## So schnell wie möglich
+
+Theo ist auf Tempo gebaut:
+
+- **Kein Ankündigen.** „Ich greife auf den Kalender zu …“ gibt es nicht, nur das Ergebnis.
+- **Schnellweg für Aufträge.** Bei Liste, Aufgabe, Termin, Erinnerung, Merken und Nachricht
+  bestätigt Theo im ersten Schritt („Steht drauf.“) und führt dann nur noch aus, ohne zweite
+  KI-Runde. Klappt etwas nicht, korrigiert er sich.
+- **Die Stimme entsteht parallel**, während der Auftrag ausgeführt wird.
+- **Listen, Gedächtnis und Google-Anmeldung** hält der Wachhalte-Ping alle 10 Minuten warm.
+- **Schnelles Modell.** Haiku statt Opus, mit wenig Nachdenken.
+- **Nie hängen lassen.** Nach spätestens 12 Sekunden sagt Theo „kommt gleich aufs Handy“ und
+  schickt den Rest als Push.
 
 ## Kosten
 
@@ -115,7 +125,7 @@ Haiku ist das aber fast nichts:
 | Websuche (nur wenn nötig) | ca. 1 Cent pro Suche. Mit `ASSISTENT_WEBSUCHE=0` abschalten. |
 | Wetter, Orte, ÖPNV, Fahrzeit | kostenlos (Open-Meteo, OpenStreetMap, transport.rest) |
 | Server bei Render | kostenlos (siehe unten) |
-| Stimme (edge) | kostenlos |
+| Stimme | Edge kostenlos, OpenAI (wie ChatGPT) ca. 1–2 € im Monat |
 | WhatsApp, Push (ntfy), Google, cron-job.org | kostenlos |
 
 Wenn dir Theo mal zu einfach gestrickt ist, stell auf `ASSISTENT_MODELL=claude-sonnet-5-5`. Der ist
