@@ -353,7 +353,11 @@ const standalone=window.matchMedia('(display-mode: standalone)').matches||naviga
 async function push(){{const box=document.getElementById('pushkarte');box.innerHTML='';
 if(!('serviceWorker' in navigator))return;let reg;try{{reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready}}catch(e){{return}}
 if(!('PushManager' in window)){{if(!standalone){{const k=karte('Mitteilungen von '+NAME);k.append(el('p','leise','Damit '+NAME+' dir Mitteilungen schicken kann: unten auf Teilen → „Zum Home-Bildschirm“, dann von dort öffnen.'));box.append(k)}}return}}
-const abo=await reg.pushManager.getSubscription();if(abo){{post('/api/push/abo',abo.toJSON()).catch(()=>{{}});return}}
+let abo=await reg.pushManager.getSubscription();
+if(abo){{try{{const sk=await api('/api/push/schluessel');const alt=abo.options&&abo.options.applicationServerKey;
+const gleich=!alt||[...new Uint8Array(alt)].join()===[...schluesselBytes(sk.schluessel)].join();
+if(gleich){{post('/api/push/abo',abo.toJSON()).catch(()=>{{}});return}}
+await abo.unsubscribe();abo=null}}catch(e){{return}}}}
 const k=karte('Mitteilungen von '+NAME);k.append(el('p','leise','Erinnerungen, Nachkäufe, Briefing und Antworten, die länger dauern – direkt als Mitteilung.'));
 const b=el('button','knopf','Mitteilungen erlauben');b.onclick=async()=>{{try{{const erlaubt=await Notification.requestPermission();
 if(erlaubt!=='granted'){{b.textContent='Nicht erlaubt – in den iPhone-Einstellungen änderbar';return}}

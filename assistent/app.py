@@ -535,6 +535,14 @@ def create_app(
             if roh and roh.strip() != key:
                 zeilen.append("  ✓ Mitkopierte Leer-/Sonderzeichen wurden automatisch entfernt.")
         zeilen.append(f"• Modell: {s.model}")
+        zeilen.append(f"• Google: {'verbunden' if p.google_verbunden else 'nicht verbunden'}")
+        if d.webpush:
+            try:
+                angemeldet = await d.webpush.hat_abo(p.nutzer.id)
+            except Exception:  # noqa: BLE001
+                angemeldet = False
+            zeilen.append("• Mitteilungen: " + ("iPhone angemeldet" if angemeldet else
+                                               "kein Gerät angemeldet → Theo-App öffnen, „Mitteilungen erlauben“"))
         start = time.monotonic()
         try:
             await d.lern_client.messages.create(
