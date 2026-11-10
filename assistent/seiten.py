@@ -57,7 +57,9 @@ def einrichten(*, assistent: str, person: str, token: str, basis: str, kurzbefeh
 <li><b>Inhalte von URL abrufen</b> – diese Adresse einfügen, Methode <b>POST</b>, Anfragetext <b>JSON</b> mit Feld <i>text</i> = <i>Bereitgestellte Eingabe</i>:</li></ol>
 {_kopierfeld('url', f'{basis}/frage?key={token}')}
 <ol start="3"><li><b>Ergebnis anzeigen</b> – mit <i>Inhalte von URL</i></li>
-<li>Optional: <b>Wenn</b> Inhalte von URL <b>endet mit</b> „?“ → <b>Kurzbefehl ausführen</b>: {a}</li></ol>"""
+<li>Optional: <b>Wenn</b> Inhalte von URL <b>endet mit</b> „?“ → <b>Kurzbefehl ausführen</b>: {a}</li></ol>
+<p class="leise">Das ist die einfache Version mit Siri-Stimme. Die volle Version mit natürlicher Stimme, Gespräch und
+WhatsApp-Schreiben baut {escape(hauptnutzer or 'der Einrichter')} einmal und teilt sie – dann steht hier ein Knopf.</p>"""
     teile.append(f'<div class="karte"><h2><span class="nr">1</span>Siri-Kurzbefehl</h2>{schritt1}'
                  f'<p class="leise">Danach: Einstellungen → Siri → „Siri bei gesperrtem Gerät“ einschalten. '
                  f'Garmin-Uhr: Sprachassistent der Uhr starten und „{a}“ sagen.</p></div>')

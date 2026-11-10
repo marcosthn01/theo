@@ -150,8 +150,12 @@ class Werkzeuge:
         if self.aufgaben:
             tool("aufgaben_anzeigen", "Offene Aufgaben/To-dos aus Google Tasks (auch Einkaufsliste o. Ä., wenn so eine Liste existiert).",
                  _obj({"liste": {"type": "string", "description": "Listenname, leer = Standardliste"}}))
-            tool("aufgabe_hinzufuegen", "Fügt eine Aufgabe hinzu, z. B. auf die Einkaufsliste. Nicht existierende Listen werden angelegt.",
-                 _obj({"titel": S, "liste": S, "faellig": {"type": "string", "description": "YYYY-MM-DD"}, "notiz": S}, ["titel"]))
+            tool("aufgabe_hinzufuegen",
+                 "Neue Aufgabe in Google Tasks (erscheint mit Datum auch im Google Kalender). Für alles, was der Nutzer "
+                 "erledigen muss: „ich muss noch …“, „denk dran …“, „schreib dir auf …“. Ohne Datum: fällig heute. "
+                 "Nicht für Einkaufslisten (dafür einkauf_hinzufuegen).",
+                 _obj({"titel": S, "liste": {"type": "string", "description": "Liste, leer = Standardliste"},
+                       "faellig": {"type": "string", "description": "YYYY-MM-DD, Standard heute"}, "notiz": S}, ["titel"]))
             tool("aufgabe_erledigt", "Hakt eine Aufgabe ab (id aus aufgaben_anzeigen).", _obj({"id": S, "liste": S}, ["id"]))
 
         if self.kontakte:
@@ -174,6 +178,13 @@ class Werkzeuge:
                  "automatisch). Adresse unbekannt: erst kontakt_suchen. Danach Empfänger und Kern vorlesen und um Zustimmung bitten.",
                  _obj({"postfach": pf, "an": S, "betreff": S, "text": {"type": "string", "description": "fertiger Mailtext mit Anrede und Gruß"},
                        "antwort_auf_id": S}, ["text"]))
+
+        tool("nachricht_senden",
+             "Schickt eine WhatsApp- oder iMessage-Nachricht in deinem Namen. Formuliere den Text selbst, natürlich und "
+             "im Ton des Nutzers (ohne Anführungszeichen, ohne Signatur). Das iPhone verschickt sie nach deiner Antwort. "
+             "an = Kontaktname wie im iPhone gespeichert (z. B. 'Jenny', 'Mama').",
+             _obj({"an": S, "text": S, "app": {"type": "string", "enum": ["WhatsApp", "iMessage"], "description": "Standard WhatsApp"}},
+                  ["an", "text"]))
 
         tool("bestaetigt_ausfuehren",
              "Führt das zuletzt vorbereitete Vorhaben aus (Mail senden, Termin löschen). Nur aufrufen, wenn der Nutzer in seiner "
@@ -278,7 +289,8 @@ class Werkzeuge:
         if name == "aufgaben_anzeigen" and a:
             return _json(await a.offene(g("liste")) or "Keine offenen Aufgaben.")
         if name == "aufgabe_hinzufuegen" and a:
-            return _json({"hinzugefuegt": await a.neu(g("titel"), g("liste"), g("faellig"), g("notiz"))})
+            faellig = g("faellig") or datetime.now(self.tz).date().isoformat()
+            return _json({"hinzugefuegt": await a.neu(g("titel"), g("liste"), faellig, g("notiz")), "faellig": faellig})
         if name == "aufgabe_erledigt" and a:
             await a.erledigt(g("id"), g("liste"))
             return _json({"status": "erledigt"})
@@ -318,6 +330,18 @@ class Werkzeuge:
 
             gespraech.vorhaben = Vorhaben(f"Mail an {an}", senden, gespraech.runde)
             return _json({"status": "Entwurf gespeichert, NICHT gesendet. Jetzt vorlesen und um Zustimmung bitten.", "an": an, "betreff": betreff})
+
+        if name == "nachricht_senden":
+            if not getattr(gespraech, "geraet_kann_senden", False):
+                raise ToolFehler(
+                    "Nachrichten verschicken geht nur über den Siri-Kurzbefehl (Version mit Stimme). Sag dem Nutzer, "
+                    "er soll es per „Hey Siri, Theo“ sagen – oder nenne ihm den formulierten Text."
+                )
+            an, text = g("an").strip(), g("text").strip()
+            if not an or not text:
+                raise ToolFehler("Empfänger und Text werden gebraucht.")
+            gespraech.geraet_aktion = {"nachricht_an": an, "nachricht_text": text, "nachricht_app": g("app", "WhatsApp")}
+            return _json({"status": "Wird nach deiner Antwort vom iPhone verschickt.", "an": an, "text": text})
 
         if name == "bestaetigt_ausfuehren":
             v: Vorhaben | None = gespraech.vorhaben

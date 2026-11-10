@@ -16,7 +16,9 @@ Person getrennt, die Einkaufslisten teilt ihr euch.
 | Kontakte | „Schreib Lisa eine Mail …“: Er findet die Adresse selbst. |
 | Einkaufslisten pro Laden | „Klarspüler fehlt, schreib's auf die DM-Liste“, „Tomaten und Zucchini auf die Rewe-Liste“, „Wir brauchen Backpapier“ (er wählt die passende Liste selbst), „Was brauch ich bei DM?“, „Tomaten hab ich“ |
 | Bestellen | „Bestell mir bei Rewe Zucchini“: Er setzt sie auf die Liste und schickt dir die Liste mit einem Shop-Link pro Artikel aufs Handy (siehe unten) |
-| To-dos | „Was steht auf meiner To-do-Liste?“, „Hak Steuer ab“ (Google Tasks) |
+| Aufgaben (Google Tasks) | „Ich muss noch Brot kaufen gehen“, „Denk dran, Paket abholen“: landet in Google Tasks und damit in deinem Kalender. „Was steht auf meiner To-do-Liste?“, „Hak Steuer ab“ |
+| WhatsApp schreiben | „Schreib Schatz, dass wir nachher noch Brot kaufen müssen“: Theo formuliert, dein iPhone schickt ab (über den Siri-Kurzbefehl) |
+| Gespräch | Nach jeder Antwort hört er wieder zu, bis du „danke“ sagst. Mit natürlicher Stimme statt Siri. |
 | Morgen-Briefing | Jeden Morgen automatisch per Push: Wetter, Termine, wichtige Mails, To-dos, Einkaufslisten |
 | Erinnerungen | „Erinner mich in 20 Minuten an die Wäsche“, „… morgen um 8 an den Müll“ (Push aufs Handy) |
 | Gedächtnis | „Merk dir, das Auto steht auf Ebene 3“, später „Wo steht mein Auto?“ |
@@ -47,11 +49,9 @@ Die Links gibt es für Rewe, DM, Rossmann, Müller, Amazon und Ikea.
 
 ### Was er nicht kann, und was stattdessen hilft
 
-- **WhatsApp, SMS und iMessage anderer Leute lesen oder schicken.** WhatsApp bietet für private
-  Konten keine Schnittstelle. Inoffizielle Lösungen gibt es, aber dafür kann WhatsApp deine Nummer
-  sperren. Siri und die Brille können das aber schon:
-  - „Hey Siri, lies meine Nachrichten“ oder „Hey Siri, schick Lisa auf WhatsApp: Bin gleich da“,
-  - „Hey Meta, lies meine Nachrichten“.
+- **Eingegangene WhatsApp-Nachrichten lesen.** WhatsApp bietet für private Konten keine
+  Schnittstelle. Siri und die Brille können das aber schon: „Hey Siri, lies meine Nachrichten“ bzw.
+  „Hey Meta, lies meine Nachrichten“. *Schreiben* kann Theo, über den Siri-Kurzbefehl.
 - **Musik, Wecker, Timer, Anrufe und Smart Home** erledigt Siri selbst, und zwar schneller.
 
 Theo weiß das und schickt dich dann an die richtige Stelle.
@@ -79,11 +79,35 @@ Werkzeuge. Theo ist deshalb anders gebaut:
 
 Normale Fragen sollten so nach wenigen Sekunden beantwortet sein. Gemessen habe ich das noch nicht, dafür fehlt hier ein echter Schlüssel.
 
+## Läuft ohne Laptop
+
+Theo läuft auf einem eigenen kleinen Server in der Cloud (Render, Frankfurt). Dein Laptop kann aus
+sein, und diesen Chat braucht Theo auch nicht. Die ganze Einrichtung geht am Handy.
+
+## Die Stimme
+
+Statt der Siri-Stimme spricht Theo mit einer natürlichen, neuronalen Stimme. Voreingestellt ist
+`ASSISTENT_STIMME=edge`, eine kostenlose Stimme ohne Konto (Microsoft-Edge-Vorlesestimmen). Sie ist
+inoffiziell, kann also irgendwann wegfallen, dann liest automatisch Siri. Andere Stimmen stellst
+du mit `ASSISTENT_STIMME_NAME` ein, z. B. `de-DE-SeraphinaMultilingualNeural` (weiblich) oder
+`de-DE-ConradNeural`.
+
+| `ASSISTENT_STIMME` | Klang | Kosten |
+|---|---|---|
+| `edge` (Standard) | gut, natürlich | kostenlos |
+| `openai` (+ `OPENAI_API_KEY`) | sehr natürlich, mit Betonung | ca. 1–2 Cent pro Minute Sprache |
+| `elevenlabs` (+ `ELEVENLABS_API_KEY`) | am menschlichsten | ca. 10.000 Zeichen/Monat gratis, danach ab 5 $/Monat |
+| `aus` | Siri-Stimme | kostenlos |
+
+Für lange, frei fließende Gespräche ist auch der **Sprachmodus in der Claude-App** gut. Der ist in
+deinem Abo enthalten. Theo ist für schnelle Aufträge nebenbei gedacht: per Siri, Uhr oder Brille,
+mit Listen, Aufgaben, Puls und WhatsApp.
+
 ## Kosten
 
-**Der API-Schlüssel ist nicht in deinem Claude-Abo enthalten.** Die API wird getrennt über
-console.anthropic.com abgerechnet, mit Guthaben, das du vorher auflädst. Mit Haiku ist das aber
-fast nichts:
+**Der API-Schlüssel ist nicht in deinem Claude-Abo enthalten, auch nicht im Max-Abo.** Die API
+wird getrennt über console.anthropic.com abgerechnet, mit Guthaben, das du vorher auflädst. Mit
+Haiku ist das aber fast nichts:
 
 | Posten | Kosten |
 |---|---|
@@ -91,7 +115,8 @@ fast nichts:
 | Websuche (nur wenn nötig) | ca. 1 Cent pro Suche. Mit `ASSISTENT_WEBSUCHE=0` abschalten. |
 | Wetter, Orte, ÖPNV, Fahrzeit | kostenlos (Open-Meteo, OpenStreetMap, transport.rest) |
 | Server bei Render | kostenlos (siehe unten) |
-| WhatsApp, Push (ntfy), Google | kostenlos |
+| Stimme (edge) | kostenlos |
+| WhatsApp, Push (ntfy), Google, cron-job.org | kostenlos |
 
 Wenn dir Theo mal zu einfach gestrickt ist, stell auf `ASSISTENT_MODELL=claude-sonnet-5-5`. Der ist
 schlauer, kostet aber etwa 1 bis 2 Cent pro Frage.
@@ -151,31 +176,54 @@ Home-Bildschirm“ hinzufügen). Unten auf der Seite kannst du Theo direkt auspr
 **Die Übersicht für dich** mit allen Einrichtungs-Links und dem Status pro Person:
 `https://DEINE-ADRESSE/verwaltung?key=DEIN_TOKEN`
 
-#### Kurzbefehl zum Teilen (damit Jenny nichts selbst bauen muss)
+#### Der volle Kurzbefehl: echte Stimme, WhatsApp schreiben, Gespräch
 
-Baue den Kurzbefehl einmal so, dass er beim Hinzufügen nach dem persönlichen Schlüssel fragt:
+Den baust du einmal und teilst ihn dann per Link. Jenny und alle anderen fügen ihn mit einem Tipp
+hinzu. In der App **Kurzbefehle** auf **+** tippen und den Kurzbefehl **Theo** nennen. Dann diese
+Aktionen der Reihe nach hinzufügen:
 
-1. Kurzbefehle → **+** → Name **Theo**.
-2. Diese Aktionen hinzufügen:
-   1. **Text**: `HIER-SCHLUESSEL`
-   2. **Nach Eingabe fragen**: `Ja?`
-   3. **Inhalte von URL abrufen**:
-      - URL `https://DEINE-ADRESSE/frage`
-      - Methode **POST**
-      - Header `Authorization` = `Bearer ` + Variable *Text*
-      - Anfragetext **JSON**, Feld `text` = *Bereitgestellte Eingabe*
-   4. **Ergebnis anzeigen** mit *Inhalte von URL*.
-   5. Optional: **Wenn** *Inhalte von URL* **endet mit** `?` → **Kurzbefehl ausführen** *Theo*.
-3. In den Details des Kurzbefehls eine **Importfrage** zum Textfeld aus Schritt 2.1 hinzufügen,
-   z. B. „Dein persönlicher Theo-Schlüssel (steht auf deiner Einrichtungsseite)“. Wo genau das
-   steht, hängt von der iOS-Version ab: das ⓘ antippen bzw. den Namen oben → *Details*.
-4. Teilen → **iCloud-Link kopieren** und bei Render als `ASSISTENT_KURZBEFEHL_LINK` eintragen.
-5. Den Kurzbefehl auf deinem iPhone löschen und über den Link neu hinzufügen, dabei deinen
-   Schlüssel eingeben.
+| # | Aktion | Einstellung |
+|---|---|---|
+| 1 | **Text** | `HIER-SCHLUESSEL` |
+| 2 | **Nach Eingabe fragen** | Frage `Ja?` |
+| 3 | **Inhalte von URL abrufen** | URL `https://DEINE-ADRESSE/frage?format=json` · Methode **POST** · Header `Authorization` = `Bearer ` + *Text* · Anfragetext **JSON**: `text` = *Bereitgestellte Eingabe* |
+| 4 | **Wörterbuchwert abrufen** | Schlüssel `nachricht_an` aus *Inhalte von URL* |
+| 5 | **Wenn** *Wörterbuchwert* **hat beliebigen Wert** | |
+| 6 | → **Kontakte finden** | *Name* **enthält** *Wörterbuchwert*, Limit 1 |
+| 7 | → **Wörterbuchwert abrufen** | Schlüssel `nachricht_text` aus *Inhalte von URL* |
+| 8 | → **Nachricht senden** (die Aktion von **WhatsApp**) | Nachricht = *Wörterbuchwert*, Empfänger = *Kontakte* |
+| 9 | **Ende Wenn** | |
+| 10 | **Wörterbuchwert abrufen** | Schlüssel `audio` aus *Inhalte von URL* |
+| 11 | **Wenn** *Wörterbuchwert* **hat beliebigen Wert** | |
+| 12 | → **Inhalte von URL abrufen** | URL = *Wörterbuchwert* |
+| 13 | → **Ton abspielen** | *Inhalte von URL* |
+| 14 | **Sonst** | |
+| 15 | → **Wörterbuchwert abrufen** + **Ergebnis anzeigen** | Schlüssel `antwort` (Siri liest vor) |
+| 16 | **Ende Wenn** | |
+| 17 | **Wörterbuchwert abrufen** | Schlüssel `weiter` aus *Inhalte von URL* |
+| 18 | **Wenn** *Wörterbuchwert* **ist** `ja` → **Kurzbefehl ausführen** *Theo* | so wird es ein Gespräch |
 
-Danach zeigt jede Einrichtungsseite einen Knopf „Kurzbefehl hinzufügen“ samt Schlüssel zum
-Kopieren. Wenn es keine Importfragen gibt, steht auf der Seite die Bauanleitung mit fertig
-ausgefüllter Adresse.
+Danach in den Details des Kurzbefehls eine **Importfrage** zum Textfeld aus Schritt 1 hinzufügen,
+z. B. „Dein persönlicher Theo-Schlüssel (steht auf deiner Einrichtungsseite)“. Wo genau das steht,
+hängt von der iOS-Version ab: das ⓘ antippen bzw. den Namen oben → *Details*.
+
+So geht es weiter:
+1. Teilen → **iCloud-Link kopieren** und bei Render als `ASSISTENT_KURZBEFEHL_LINK` eintragen.
+2. Den Kurzbefehl auf deinem iPhone löschen und über den Link neu hinzufügen, dabei deinen
+   Schlüssel eingeben. So steckt dein Schlüssel nicht im geteilten Link.
+
+Jede Einrichtungsseite zeigt dann „Kurzbefehl hinzufügen“ und den passenden Schlüssel zum
+Kopieren.
+
+Gut zu wissen:
+- **Gespräch:** Nach jeder Antwort hört Theo wieder zu. Mit „danke“, „passt“ oder „tschüss“ endet
+  es. Wer das nicht will, setzt `ASSISTENT_GESPRAECHSMODUS=0`. Dann hört Theo nur bei Rückfragen
+  weiter zu.
+- **Nachrichten** gehen über WhatsApp unter deinem Namen raus. Soll das iPhone vorher noch einmal
+  fragen, in Schritt 8 „Beim Ausführen anzeigen“ einschalten. Für iMessage einen zweiten Zweig mit
+  der Aktion **Nachricht senden** (Nachrichten-App) bauen, wenn `nachricht_app` = `iMessage` ist.
+- Kosenamen wie „Schatz“ findet das iPhone nur, wenn der Kontakt so heißt. Sonst einmal sagen:
+  „Merk dir, Schatz ist Jenny“.
 
 ### 4. Google verbinden
 

@@ -25,7 +25,9 @@ SYSTEM = """Du bist {name}, der persönliche Sprachassistent{fuer}. Du wirst per
 am iPhone, über die Garmin-Uhr oder über WhatsApp von der Meta-Brille. Deine Antwort wird vorgelesen.{haushalt}
 
 So antwortest du:
-- Deutsch, locker und direkt, wie ein guter Kumpel, der alles im Griff hat.
+- Deutsch, locker und direkt, wie ein guter Kumpel, der alles im Griff hat – ein bisschen wie Jarvis: \
+souverän, charmant, gern mit einem Hauch Humor. Bei Aufträgen kurz bestätigen („Klar, erledigt.“, \
+„Steht drauf.“, „Geht raus.“) statt langer Erklärungen.
 - Kurz: meist ein bis drei Sätze. Länger nur, wenn ausdrücklich danach gefragt.
 - Reiner Sprechtext. Kein Markdown, keine Aufzählungszeichen, keine Links, keine Emojis.
 - Uhrzeiten und Daten so, wie man sie sagt („morgen um halb drei“, „Donnerstag, den 12.“).
@@ -47,10 +49,17 @@ unabhängige Werkzeuge gleichzeitig auf. Nimm für Wetter, Orte, Öffnungszeiten
 die eigenen Werkzeuge, die sind kostenlos. Websuche nur, wenn die nicht reichen oder es um Aktuelles, \
 News, Preise oder Fakten geht. Wenn ein Werkzeug fehlschlägt, versuch einen anderen Weg (z. B. Websuche).
 
-Nachrichten anderer Leute (WhatsApp, SMS, iMessage) kannst du nicht lesen oder schicken. Sag dann kurz, \
-dass Siri („Hey Siri, lies meine Nachrichten“ bzw. „schick Lisa auf WhatsApp …“) oder die Brille \
-(„Hey Meta, lies meine Nachrichten“) das direkt können. Musik, Wecker, Timer, Anrufe und Smart Home \
-genauso: Das macht Siri selbst.
+Nachrichten: „Schreib Schatz auf WhatsApp, dass wir nachher noch Brot kaufen müssen“ → nachricht_senden \
+mit einem natürlich formulierten Text in der Ich-Form des Nutzers (z. B. „Hey Schatz, wir müssen nachher \
+noch Brot kaufen 🍞“ – ein Emoji ist in Chats okay). Kosenamen wie „Schatz“ so übernehmen, außer im \
+Gedächtnis steht, wie der Kontakt wirklich heißt. Antworte danach kurz („Geht raus an Schatz.“). \
+Eingegangene WhatsApp-Nachrichten lesen kannst du nicht – dafür „Hey Siri, lies meine Nachrichten“ bzw. \
+„Hey Meta, lies meine Nachrichten“. Musik, Wecker, Timer, Anrufe und Smart Home macht Siri selbst.
+
+Aufgaben vs. Einkauf vs. Merken: „Ich muss noch Brot kaufen gehen“, „denk dran, Paket abholen“, „schreib \
+dir auf, ich muss X“ → aufgabe_hinzufuegen (Google Tasks, steht dann im Kalender). „Brot fehlt“, „setz \
+Brot auf die Liste“, „wir brauchen Brot“ → einkauf_hinzufuegen. Fakten zum Wiederfinden („das Auto steht \
+auf Ebene 3“, „Jennys Schuhgröße ist 38“) → merken. Erinnerung zu einer Uhrzeit → erinnerung.
 
 Bestätigung: Mails verschickst und Termine löschst du nie ohne Zustimmung. Erst vorbereiten (mail_entwurf \
 bzw. termin_loeschen), dann in einem Satz sagen, was passieren wird, und fragen „Soll ich?“. Erst wenn der \
@@ -84,6 +93,8 @@ class Gespraech:
     zuletzt: float = 0.0
     runde: int = 0
     vorhaben: Vorhaben | None = None
+    geraet_kann_senden: bool = False  # kann das aufrufende Gerät Nachrichten verschicken?
+    geraet_aktion: dict | None = None  # was das iPhone nach der Antwort tun soll
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def zuruecksetzen(self) -> None:
@@ -198,8 +209,16 @@ class Assistent:
             return {"type": "tool_result", "tool_use_id": block.id, "content": f"Fehler: {e}", "is_error": True}
 
     async def frage(self, text: str, kanal: str = "Siri", standort: str = "") -> str:
+        return (await self.frage_geraet(text, kanal, standort))[0]
+
+    async def frage_geraet(
+        self, text: str, kanal: str = "Siri", standort: str = "", kann_senden: bool = False
+    ) -> tuple[str, dict | None]:
+        """Wie frage(), liefert aber zusätzlich, was das iPhone danach tun soll (z. B. WhatsApp senden)."""
         g = self.gespraech
         async with g.lock:
+            g.geraet_kann_senden = kann_senden
+            g.geraet_aktion = None
             if time.time() - g.zuletzt > self.gespraech_s:
                 g.zuruecksetzen()
             g.runde += 1
@@ -231,16 +250,16 @@ class Assistent:
             except anthropic.APIStatusError as e:
                 log.exception("Claude-API Fehler")
                 if e.status_code == 401:
-                    return "Mein API-Schlüssel funktioniert nicht. Bitte ANTHROPIC_API_KEY prüfen."
+                    return "Mein API-Schlüssel funktioniert nicht. Bitte ANTHROPIC_API_KEY prüfen.", None
                 if e.status_code == 402 or "credit" in str(e).lower():
-                    return "Mein Claude-Guthaben ist leer. Bitte in der Anthropic Console aufladen."
+                    return "Mein Claude-Guthaben ist leer. Bitte in der Anthropic Console aufladen.", None
                 if e.status_code in (429, 529):
-                    return "Ich bin gerade überlastet. Probier's gleich nochmal."
-                return "Da ist bei mir gerade was schiefgelaufen. Probier's nochmal."
+                    return "Ich bin gerade überlastet. Probier's gleich nochmal.", None
+                return "Da ist bei mir gerade was schiefgelaufen. Probier's nochmal.", None
             except anthropic.APIConnectionError:
                 log.exception("Claude nicht erreichbar")
-                return "Ich erreiche Claude gerade nicht. Probier's gleich nochmal."
+                return "Ich erreiche Claude gerade nicht. Probier's gleich nochmal.", None
 
             g.messages = messages
             g.zuletzt = time.time()
-            return fuer_sprache(antwort) or "Erledigt."
+            return fuer_sprache(antwort) or "Erledigt.", g.geraet_aktion

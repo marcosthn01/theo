@@ -24,7 +24,7 @@ from urllib.parse import urlencode
 import anthropic
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from . import seiten
 from .agent import Assistent
@@ -35,6 +35,7 @@ from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
+from .stimme import Stimme
 from .tools import Werkzeuge
 from .unterwegs import Unterwegs
 
@@ -76,6 +77,7 @@ class Dienste:
     personen: dict[str, Person]
     whatsapp: WhatsApp | None
     einkauf: Einkauf
+    stimme: Stimme | None = None
     hintergrund: set = field(default_factory=set)
     gesehen: deque = field(default_factory=lambda: deque(maxlen=500))
 
@@ -166,7 +168,8 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             zeitzone=s.zeitzone, nutzername=n.name, mitbewohner=andere, gespraech_minuten=s.gespraech_minuten,
         )
         personen[n.id] = Person(n, assistent, ntfy, google_ok)
-    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf)
+    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf,
+                   stimme=Stimme(http, s.stimme, s.stimme_name))
 
 
 def _basis(s: Settings, request: Request) -> str:
@@ -244,28 +247,67 @@ def create_app(
 
     # ------------------------------------------------------------------ Siri / Garmin
 
-    @app.api_route("/frage", methods=["GET", "POST"], response_class=PlainTextResponse)
-    async def frage(request: Request) -> PlainTextResponse:
+    @app.api_route("/frage", methods=["GET", "POST"])
+    async def frage(request: Request) -> Response:
+        """Standard: Text rein, Sprechtext raus.
+
+        Mit ?format=json (Kurzbefehl mit Stimme) kommt zurück:
+        {"antwort", "audio" (MP3-Link oder ""), "weiter" ("ja"/"nein"),
+         "nachricht_an", "nachricht_text", "nachricht_app"}
+        """
         p = person(request)
         d: Dienste = request.app.state.d
         text, daten = await _text_aus(request)
         kanal = str(daten.get("kanal") or request.query_params.get("kanal", "Siri"))
         standort = _standort(daten.get("standort", request.query_params.get("standort", "")))
-        if not text:
-            return PlainTextResponse("Ja? Ich hab dich nicht verstanden.")
+        als_json = request.query_params.get("format") == "json" or daten.get("format") == "json"
 
-        task = d.im_hintergrund(p.assistent.frage(text, kanal, standort))
+        async def antworten(antwort: str, aktion: dict | None = None, weiter: bool = False) -> Response:
+            if not als_json:
+                return PlainTextResponse(antwort)
+            audio = ""
+            if d.stimme and d.stimme.aktiv:
+                mp3 = await d.stimme.sprechen(antwort)
+                if mp3:
+                    audio = f"{_basis(s, request)}/audio/{d.stimme.ablegen(mp3)}.mp3"
+            aktion = aktion or {}
+            return JSONResponse({
+                "antwort": antwort,
+                "audio": audio,
+                "weiter": "ja" if weiter else "nein",
+                "nachricht_an": aktion.get("nachricht_an", ""),
+                "nachricht_text": aktion.get("nachricht_text", ""),
+                "nachricht_app": aktion.get("nachricht_app", ""),
+            })
+
+        if not text:
+            return await antworten("Okay." if als_json else "Ja? Ich hab dich nicht verstanden.")
+        if als_json and _ist_abschied(text):
+            p.assistent.gespraech.zuletzt = 0  # nächstes Mal frisch anfangen
+            return await antworten("Gerne!")
+
+        task = d.im_hintergrund(p.assistent.frage_geraet(text, kanal, standort, kann_senden=als_json))
         try:
-            return PlainTextResponse(await asyncio.wait_for(asyncio.shield(task), timeout=s.siri_budget_s))
+            antwort, aktion = await asyncio.wait_for(asyncio.shield(task), timeout=s.siri_budget_s)
         except asyncio.TimeoutError:
             async def spaeter() -> None:
-                if not await d.nachschicken(p, await task):
+                if not await d.nachschicken(p, (await task)[0]):
                     log.warning("Konnte verspätete Antwort nirgends hinschicken.")
 
             d.im_hintergrund(spaeter())
             if p.ntfy or (d.whatsapp and p.nutzer.whatsapp_nummer):
-                return PlainTextResponse("Moment, das dauert etwas länger. Ich schick dir die Antwort gleich aufs Handy.")
-            return PlainTextResponse("Das dauert etwas länger. Frag mich gleich nochmal mit: und?")
+                return await antworten("Moment, das dauert etwas länger. Ich schick dir die Antwort gleich aufs Handy.")
+            return await antworten("Das dauert etwas länger. Frag mich gleich nochmal mit: und?")
+        weiter = antwort.rstrip().endswith("?") or s.gespraechsmodus
+        return await antworten(antwort, aktion, weiter=weiter and not aktion)
+
+    @app.get("/audio/{aid}.mp3")
+    async def audio(aid: str, request: Request) -> Response:
+        d: Dienste = request.app.state.d
+        mp3 = d.stimme.holen(aid) if d.stimme else None
+        if mp3 is None:
+            raise HTTPException(404, "Audio abgelaufen.")
+        return Response(mp3, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------------ feste Aufträge
 
@@ -434,6 +476,16 @@ def create_app(
             else PlainTextResponse(str(exc.detail), exc.status_code)
 
     return app
+
+
+_ABSCHIEDE = {"danke", "danke dir", "danke schön", "dankeschön", "passt", "passt so", "das wars", "das war's",
+              "das war es", "tschüss", "tschau", "ciao", "stopp", "stop", "ende", "nichts", "nein danke", "gut ist",
+              "alles klar danke", "okay danke", "ok danke", "super danke", "perfekt danke", "nee", "nein"}
+
+
+def _ist_abschied(text: str) -> bool:
+    t = " ".join(text.lower().replace(",", " ").replace(".", " ").replace("!", " ").split())
+    return t in _ABSCHIEDE
 
 
 def _standort(wert) -> str:

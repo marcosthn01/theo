@@ -78,6 +78,11 @@ class Settings:
     kurzbefehl_link: str = field(default_factory=lambda: _env("ASSISTENT_KURZBEFEHL_LINK"))
     # Weitere Personen, z. B. "Jenny" oder "Jenny, Oma". Ihre Einstellungen: JENNY_GOOGLE_REFRESH_TOKEN usw.
     weitere_nutzer: str = field(default_factory=lambda: _env("ASSISTENT_WEITERE_NUTZER"))
+    # Stimme: edge (gratis), openai, elevenlabs oder aus (dann liest Siri vor)
+    stimme: str = field(default_factory=lambda: _env("ASSISTENT_STIMME", "edge"))
+    stimme_name: str = field(default_factory=lambda: _env("ASSISTENT_STIMME_NAME"))
+    # Gesprächsmodus: nach jeder Antwort hört Theo wieder zu, bis du „danke“ o. Ä. sagst
+    gespraechsmodus: bool = field(default_factory=lambda: _flag("ASSISTENT_GESPRAECHSMODUS", True))
     puls_url: str = field(default_factory=lambda: _env("PULS_URL"))
     puls_passwort: str = field(default_factory=lambda: _env("PULS_PASSWORT"))
 
