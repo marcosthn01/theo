@@ -237,8 +237,8 @@ class Aufgaben:
         self.g = google
         self._listen: dict[str, str] = {}
 
-    async def listen(self) -> dict[str, str]:
-        if not self._listen:
+    async def listen(self, neu_laden: bool = False) -> dict[str, str]:
+        if neu_laden or not self._listen:
             data = await self.g.anfrage("GET", f"{TASKS_URL}/users/@me/lists", params={"maxResults": "100"})
             self._listen = {l["title"]: l["id"] for l in data.get("items", [])}
         return self._listen

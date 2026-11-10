@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable, Protocol
 from zoneinfo import ZoneInfo
 
+from .einkauf import Einkauf
 from .google import Aufgaben, Kalender, Kontakte
 from .unterwegs import Unterwegs
 
@@ -72,6 +73,8 @@ class Werkzeuge:
         gedaechtnis: Gedaechtnis | None = None,
         unterwegs: Unterwegs | None = None,
         push_spaeter: Callable[[str, datetime], Awaitable[bool]] | None = None,
+        einkauf: Einkauf | None = None,
+        aufs_handy: Callable[[str], Awaitable[bool]] | None = None,
         websuche: bool = True,
         stadt: str = "",
         zeitzone: str = "Europe/Berlin",
@@ -83,6 +86,8 @@ class Werkzeuge:
         self.gedaechtnis = gedaechtnis
         self.unterwegs = unterwegs
         self.push_spaeter = push_spaeter
+        self.einkauf = einkauf
+        self.aufs_handy = aufs_handy
         self.websuche = websuche
         self.stadt = stadt
         self.zeitzone = zeitzone
@@ -120,6 +125,19 @@ class Werkzeuge:
                  _obj({"id": S, "titel": S, "start": DATUM, "ende": DATUM, "ort": S}, ["id"]))
             tool("termin_loeschen", "Bereitet das Löschen eines Termins vor. Wird erst nach Zustimmung über bestaetigt_ausfuehren gelöscht.",
                  _obj({"id": S}, ["id"]))
+
+        if self.einkauf:
+            laden = {"type": "string", "description": "Laden, z. B. 'DM', 'Rewe', 'Ikea'. Leer = allgemeine Einkaufsliste"}
+            artikel = {"type": "array", "items": {"type": "string"}, "description": "Artikel, je einer pro Eintrag, z. B. ['Tomaten', 'Backpapier']"}
+            tool("einkauf_hinzufuegen",
+                 "Setzt Artikel auf die Einkaufsliste eines Ladens (wird bei Bedarf angelegt). Doppelte werden erkannt.",
+                 _obj({"laden": laden, "artikel": artikel}, ["artikel"]))
+            tool("einkauf_anzeigen", "Zeigt eine Einkaufsliste. Ohne Laden: alle Einkaufslisten.", _obj({"laden": laden}))
+            tool("einkauf_abhaken", "Streicht gekaufte Artikel von der Liste.", _obj({"laden": laden, "artikel": artikel}, ["artikel"]))
+            tool("einkauf_bestellen",
+                 "Für Online-Bestellungen (Rewe, DM, …): Den Warenkorb im Shop kann niemand von außen befüllen. Stattdessen "
+                 "kommt die Liste mit einem Such-Link pro Artikel aufs Handy, dann nur noch antippen und in den Warenkorb legen.",
+                 _obj({"laden": laden}, ["laden"]))
 
         if self.aufgaben:
             tool("aufgaben_anzeigen", "Offene Aufgaben/To-dos aus Google Tasks (auch Einkaufsliste o. Ä., wenn so eine Liste existiert).",
@@ -221,6 +239,27 @@ class Werkzeuge:
 
             gespraech.vorhaben = Vorhaben(f"Termin '{titel}' löschen", loeschen, gespraech.runde)
             return _json({"status": "Vorbereitet, NICHT gelöscht. Nutzer fragen, ob wirklich gelöscht werden soll.", "titel": titel})
+
+        # --- Einkauf
+        ek = self.einkauf
+        if ek and name.startswith("einkauf_"):
+            liste = e.get("artikel") or []
+            if isinstance(liste, str):
+                liste = [x.strip() for x in liste.replace(" und ", ",").split(",")]
+            if name == "einkauf_hinzufuegen":
+                return _json(await ek.hinzufuegen(g("laden"), liste))
+            if name == "einkauf_anzeigen":
+                return _json(await ek.anzeigen(g("laden")))
+            if name == "einkauf_abhaken":
+                return _json(await ek.abhaken(g("laden"), liste))
+            if name == "einkauf_bestellen":
+                inhalt = await ek.anzeigen(g("laden"))
+                if not inhalt.get("artikel"):
+                    return _json({"status": "Die Liste ist leer.", "liste": inhalt["liste"]})
+                if not self.aufs_handy:
+                    return _json({"status": "Kein Push/WhatsApp eingerichtet, Liste bitte vorlesen.", **inhalt})
+                ok = await self.aufs_handy(ek.bestelltext(inhalt["liste"], inhalt["artikel"]))
+                return _json({"status": "aufs Handy geschickt" if ok else "Senden fehlgeschlagen", **inhalt})
 
         # --- Aufgaben
         a = self.aufgaben

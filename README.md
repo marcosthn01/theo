@@ -11,7 +11,10 @@ die Meta-Brille mit ihm. Der Name lässt sich mit `ASSISTENT_NAME` ändern.
 | Kalender | „Was steht morgen an?“, „Trag Freitag 19 Uhr Essen mit Lisa ein“, „Verschieb den Zahnarzt auf Montag“, „Lösch den Termin“ (fragt vorher nach) |
 | Mails (Gmail + Yahoo) | „Hab ich was von der Hausverwaltung?“, „Lies die letzte Mail von Thomas vor“, „Antworte ihm, dass Dienstag passt“ (fragt vorher nach), „Archivier die“ |
 | Kontakte | „Schreib Lisa eine Mail …“: Er findet die Adresse selbst. |
-| To-dos & Listen | „Setz Milch auf die Einkaufsliste“, „Was steht auf meiner To-do-Liste?“, „Hak Steuer ab“ (Google Tasks) |
+| Einkaufslisten pro Laden | „Klarspüler fehlt, schreib's auf die DM-Liste“, „Tomaten und Zucchini auf die Rewe-Liste“, „Wir brauchen Backpapier“ (er wählt die passende Liste selbst), „Was brauch ich bei DM?“, „Tomaten hab ich“ |
+| Bestellen | „Bestell mir bei Rewe Zucchini“: Er setzt sie auf die Liste und schickt dir die Liste mit einem Shop-Link pro Artikel aufs Handy (siehe unten) |
+| To-dos | „Was steht auf meiner To-do-Liste?“, „Hak Steuer ab“ (Google Tasks) |
+| Morgen-Briefing | Jeden Morgen automatisch per Push: Wetter, Termine, wichtige Mails, To-dos, Einkaufslisten |
 | Erinnerungen | „Erinner mich in 20 Minuten an die Wäsche“, „… morgen um 8 an den Müll“ (Push aufs Handy) |
 | Gedächtnis | „Merk dir, das Auto steht auf Ebene 3“, später „Wo steht mein Auto?“ |
 | Wetter | „Brauch ich morgen einen Schirm?“, „Wie wird das Wochenende in Garmisch?“ |
@@ -20,6 +23,22 @@ die Meta-Brille mit ihm. Der Name lässt sich mit `ASSISTENT_NAME` ändern.
 | Web | News, Preise, Öffnungszeiten von Webseiten, alles Aktuelle |
 
 Außerdem merkt er sich das laufende Gespräch: „Und am Freitag?“ funktioniert.
+
+### Einkaufslisten und Bestellen
+
+Die Listen heißen „Einkauf DM“, „Einkauf Rewe“ usw. und liegen in **Google Tasks**:
+- Im Laden öffnest du die Google-Tasks-App (gratis im App Store) und hakst dort ab.
+- Doppelte Einträge erkennt Theo, z. B. „Tomate“ und „Tomaten“.
+- Ohne Google landen die Listen in einer Datei auf dem Server.
+
+**Direkt in den Rewe- oder DM-Warenkorb kann Theo nichts legen.** Beide Shops haben keine
+Schnittstelle dafür. Inoffizielle Wege würden gegen deren Nutzungsbedingungen verstoßen und dein
+Konto riskieren. Das macht Theo stattdessen:
+- Er schickt dir die Liste aufs Handy, mit einem Link pro Artikel, der direkt die Suche im Shop
+  öffnet.
+- Bestellen heißt dann: Link antippen und „In den Warenkorb“.
+
+Die Links gibt es für Rewe, DM, Rossmann, Müller, Amazon und Ikea.
 
 ### Was er nicht kann, und was stattdessen hilft
 
@@ -139,7 +158,19 @@ Tipp zum Testen: Ersetze in Schritt 1 *Nach Eingabe fragen* durch **Text diktier
    denn wer ihn kennt, kann mitlesen.
 3. Denselben Namen als `NTFY_TOPIC` beim Server eintragen.
 
-### 5. Google: Kalender, Gmail, Aufgaben, Kontakte, Gedächtnis
+### 4b. Morgen-Briefing und andere feste Aufträge
+
+Bei **cron-job.org**, wo schon der Wachhalte-Ping läuft, einen zweiten Job anlegen, z. B. werktags
+um 7:00 Uhr mit dieser Adresse:
+`https://DEINE-ADRESSE/auftrag?key=DEIN_TOKEN&text=briefing`
+
+Dann kommt jeden Morgen ein Push mit Wetter, Terminen, wichtigen Mails, To-dos und Einkaufslisten.
+
+- `text=abend` liefert einen Ausblick auf morgen.
+- Hinter `text=` kann auch jeder beliebige Auftrag stehen, z. B.
+  `text=Hab ich neue Mails von der Hausverwaltung? Wenn nein, schreib nur: nichts Neues`.
+
+### 5. Google: Kalender, Gmail, Aufgaben, Kontakte, Gedächtnis, Einkaufslisten
 
 1. Auf **console.cloud.google.com** ein neues Projekt anlegen, z. B. „Theo“.
 2. Unter *APIs & Dienste → Bibliothek* diese vier APIs aktivieren: **Gmail API**,
@@ -196,6 +227,24 @@ Theo antwortet nur deiner Nummer, alle anderen werden ignoriert.
 
 ---
 
+## So bauen wir Theo weiter aus
+
+Das Prinzip: Theo erst mal im Alltag benutzen und notieren, was nervt oder fehlt. Dann bauen wir
+genau das als Nächstes ein. Ideen für die nächsten Schritte:
+
+| Idee | Aufwand | Anmerkung |
+|---|---|---|
+| **Bring!** statt Google Tasks für Einkaufslisten | klein | Falls du (oder jemand in deinem Haushalt) Bring! nutzt: geteilte Listen, schöne App. Läuft über eine inoffizielle, aber verbreitete Schnittstelle. |
+| **Rewe-/DM-Warenkorb automatisch befüllen** | groß | Nur über ein Browser-Skript auf deinem Mac mit deinem Login, so wie der Wohnungs-Bot. Bricht, wenn die Shops etwas ändern, und verstößt gegen deren Regeln. |
+| **Lieferdienste mit Schnittstelle** (z. B. Picnic) | mittel | Falls es in deiner Gegend liefert. Für Picnic gibt es eine inoffizielle Schnittstelle, über die sich der Warenkorb wirklich befüllen lässt. |
+| **Sprachnachrichten** an Theo (WhatsApp/Brille) | mittel | Braucht einen Spracherkennungsdienst (wenige Cent pro Stunde Audio). |
+| **Gewohnheiten lernen** | klein | Z. B. „Freitags Wocheneinkauf“: Theo schlägt die Liste vor. |
+| **Paket-Tracking, Bahn-Tickets, Rechnungen aus Mails** | mittel | Theo liest die Mails ja schon und könnte daraus Erinnerungen machen. |
+| **Smart Home** (Home Assistant, Hue …) | mittel | Falls vorhanden. |
+| **Eigene iPhone-App mit Widget** | groß | Wäre ohne Siri-Umweg, braucht aber Xcode und ein Apple-Entwicklerkonto (99 €/Jahr). |
+
+---
+
 ## Für Entwickler
 
 ```bash
@@ -209,6 +258,7 @@ ANTHROPIC_API_KEY=... ASSISTENT_TOKEN=test python -m assistent   # lokal auf Por
 |---|---|
 | `GET/POST /frage?key=…` | `{"text": "...", "standort": ...}` rein, Sprechtext raus (Siri, Garmin, alles andere) |
 | `GET/POST /whatsapp` | Webhook der WhatsApp Cloud API (Meta-Brille) |
+| `GET/POST /auftrag?key=…&text=…` | Auftrag im Hintergrund ausführen, Ergebnis per Push (`text=briefing`, `text=abend` oder beliebig) |
 | `GET /` | Lebenszeichen (für den Wachhalte-Ping) |
 
 Aufbau:
@@ -217,5 +267,6 @@ Aufbau:
 - `google.py`: Kalender, Gmail, Tasks, Kontakte,
 - `imap.py`: Yahoo,
 - `unterwegs.py`: Wetter, Orte, ÖPNV, Fahrzeit,
+- `einkauf.py`: Einkaufslisten und Bestell-Links,
 - `gedaechtnis.py`: was Theo sich merkt,
 - `kanaele.py`: WhatsApp und Push.

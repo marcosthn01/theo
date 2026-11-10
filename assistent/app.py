@@ -17,6 +17,7 @@ from fastapi.responses import PlainTextResponse
 
 from .agent import Assistent
 from .config import Settings
+from .einkauf import DateiListen, Einkauf, GoogleListen
 from .gedaechtnis import DateiGedaechtnis, GoogleGedaechtnis
 from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
@@ -66,6 +67,14 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
         postfaecher.append(ImapPostfach(s.imap_konto))
     gedaechtnis = GoogleGedaechtnis(aufgaben, f"{s.name} – Gedächtnis") if aufgaben else DateiGedaechtnis(s.daten_ordner)
     ntfy = Ntfy(s, http) if s.ntfy_topic else None
+    whatsapp = WhatsApp(s, http) if s.whatsapp_aktiv else None
+
+    async def aufs_handy(text: str) -> bool:
+        if ntfy and await ntfy.senden(text):
+            return True
+        return bool(whatsapp and await whatsapp.senden(text))
+
+    einkauf = Einkauf(GoogleListen(aufgaben) if aufgaben else DateiListen(s.daten_ordner))
     werkzeuge = Werkzeuge(
         kalender=kalender,
         postfaecher=postfaecher,
@@ -74,6 +83,8 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
         gedaechtnis=gedaechtnis,
         unterwegs=Unterwegs(http, stadt=s.stadt, zuhause=s.zuhause, zeitzone=s.zeitzone, oepnv_api=s.oepnv_api),
         push_spaeter=(lambda text, um: ntfy.senden(f"⏰ {text}", um)) if ntfy else None,
+        einkauf=einkauf,
+        aufs_handy=aufs_handy if (ntfy or whatsapp) else None,
         websuche=s.websuche,
         stadt=s.stadt,
         zeitzone=s.zeitzone,
@@ -93,7 +104,7 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
     return Dienste(
         s=s,
         assistent=assistent,
-        whatsapp=WhatsApp(s, http) if s.whatsapp_aktiv else None,
+        whatsapp=whatsapp,
         ntfy=ntfy,
     )
 
@@ -181,6 +192,37 @@ def create_app(
                 hinweis = "Das dauert etwas länger. Frag mich gleich nochmal mit: und?"
             return PlainTextResponse(hinweis)
 
+    # ------------------------------------------------------------------ Feste Aufträge (z. B. per cron-job.org)
+
+    @app.api_route("/auftrag", methods=["GET", "POST"], response_class=PlainTextResponse)
+    async def auftrag(request: Request) -> PlainTextResponse:
+        """Führt einen Auftrag im Hintergrund aus und schickt das Ergebnis aufs Handy.
+
+        Beispiel für jeden Morgen um 7: GET /auftrag?key=…&text=briefing
+        """
+        pruefe_token(request)
+        d: Dienste = request.app.state.d
+        text = request.query_params.get("text", "")
+        if request.method == "POST" and not text:
+            roh = await request.body()
+            try:
+                daten = json.loads(roh) if roh else {}
+                text = str(daten.get("text", "")) if isinstance(daten, dict) else str(daten)
+            except ValueError:
+                text = roh.decode("utf-8", "replace")
+        text = VORLAGEN.get(text.strip().lower(), text).strip()
+        if not text:
+            raise HTTPException(400, "text fehlt")
+        if not (d.ntfy or d.whatsapp):
+            raise HTTPException(400, "Für Aufträge NTFY_TOPIC oder WhatsApp einrichten.")
+
+        async def ausfuehren() -> None:
+            antwort = await d.assistent.frage(text, "Automatischer Auftrag (Antwort kommt als Push)")
+            await d.nachschicken(antwort)
+
+        d.im_hintergrund(ausfuehren())
+        return PlainTextResponse("Angenommen.", status_code=202)
+
     # ------------------------------------------------------------------ WhatsApp
 
     @app.get("/whatsapp", response_class=PlainTextResponse)
@@ -217,6 +259,19 @@ def create_app(
         return {"ok": True}
 
     return app
+
+
+VORLAGEN = {
+    "briefing": (
+        "Mach mir mein Morgen-Briefing als kurzen Text zum Lesen: Wetter heute, meine heutigen Termine, "
+        "wichtige ungelesene Mails der letzten 24 Stunden (Werbung weglassen), fällige To-dos und was auf "
+        "den Einkaufslisten steht. Höchstens 8 kurze Sätze."
+    ),
+    "abend": (
+        "Kurzer Ausblick auf morgen: Termine (mit wann ich los muss, falls ein Ort dabei ist), Wetter, "
+        "und ob ich an etwas denken muss. Höchstens 5 Sätze."
+    ),
+}
 
 
 def _standort(wert) -> str:
