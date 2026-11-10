@@ -218,3 +218,23 @@ def test_uebersicht_zeigt_stimmen_verbrauch(tmp_path):
     with TestClient(app) as c:
         v = c.get("/verwaltung", params={"key": TOKEN}).text
     assert "12.345 von 900.000 Zeichen" in v and "Ersatzstimme" in v and "Google Chirp 3 HD" in v
+
+
+def test_selbsttest_und_schluessel_aufraeumen(tmp_path, monkeypatch):
+    import anthropic as a
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", " \"sk-ant-abc​123\n\" ")
+    assert Settings().anthropic_api_key == "sk-ant-abc123"
+
+    async def gut(**kw):
+        return SimpleNamespace(content=[])
+
+    async def kaputt(**kw):
+        raise a.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
+
+    for create, erwartet in ((gut, "✓ Claude antwortet"), (kaputt, "✗ Keine Verbindung")):
+        app, _ = _app(SimpleNamespace(messages=SimpleNamespace(create=create), beta=None), tmp_path, stimme="aus")
+        with TestClient(app) as c:
+            r = c.get("/pruefen", params={"key": TOKEN})
+            assert r.status_code == 200 and erwartet in r.text and "sk-ant-abc123" not in r.text

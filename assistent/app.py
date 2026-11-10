@@ -16,7 +16,9 @@ import hmac
 import re
 import json
 import logging
+import os
 import secrets
+import time
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -512,6 +514,48 @@ def create_app(
         if not mp3:
             raise HTTPException(502, "Diese Stimme geht gerade nicht (Schlüssel oder Name prüfen).")
         return Response(mp3, media_type="audio/mpeg")
+
+    @app.get("/pruefen", response_class=PlainTextResponse)
+    async def pruefen(request: Request) -> str:
+        """Selbsttest: zeigt genau, woran die Verbindung zu Claude hängt (ohne den Schlüssel preiszugeben)."""
+        p = person(request)
+        if not p.nutzer.hauptnutzer:
+            raise HTTPException(403, "Nur für den Hauptnutzer.")
+        d: Dienste = request.app.state.d
+        key = s.anthropic_api_key
+        roh = os.environ.get("ANTHROPIC_API_KEY", "")
+        zeilen = [f"{s.name} – Selbsttest", ""]
+        if not key:
+            zeilen.append("✗ ANTHROPIC_API_KEY fehlt bei Render (Environment).")
+        else:
+            zeilen.append(f"• Schlüssel: beginnt mit {key[:7]}…, {len(key)} Zeichen")
+            if not key.startswith("sk-ant-"):
+                zeilen.append("  ✗ Ein Claude-Schlüssel beginnt mit „sk-ant-“. Falscher Schlüssel eingetragen?")
+            if roh and roh.strip() != key:
+                zeilen.append("  ✓ Mitkopierte Leer-/Sonderzeichen wurden automatisch entfernt.")
+        zeilen.append(f"• Modell: {s.model}")
+        start = time.monotonic()
+        try:
+            await d.lern_client.messages.create(
+                model=s.model, max_tokens=5, messages=[{"role": "user", "content": "Sag nur: ok"}])
+            zeilen.append(f"✓ Claude antwortet ({time.monotonic() - start:.1f} s). Alles bereit!")
+        except anthropic.APIStatusError as e:
+            tipps = {
+                401: "Schlüssel ungültig → in console.anthropic.com neuen Schlüssel erstellen und bei Render eintragen.",
+                400: "Oft: kein Guthaben → console.anthropic.com → Billing → Credits kaufen (5 $ reichen lange).",
+                403: "Schlüssel darf das nicht → in der Console prüfen, ob er aktiv ist.",
+                404: "Modell unbekannt → ASSISTENT_MODELL bei Render löschen oder korrigieren.",
+                429: "Limit erreicht oder kein Guthaben → console.anthropic.com → Billing / Limits.",
+            }
+            zeilen.append(f"✗ Claude sagt Fehler {e.status_code}: {getattr(e, 'message', str(e))[:300]}")
+            zeilen.append("  → " + tipps.get(e.status_code, "Gleich nochmal probieren."))
+        except anthropic.APIConnectionError as e:
+            ursache = e.__cause__ or e
+            zeilen.append(f"✗ Keine Verbindung: {type(ursache).__name__}: {str(ursache)[:300]}")
+            zeilen.append("  → Meist ein kaputter Schlüssel (falsch kopiert). Neu kopieren und bei Render ersetzen.")
+        except Exception as e:  # noqa: BLE001
+            zeilen.append(f"✗ {type(e).__name__}: {str(e)[:300]}")
+        return "\n".join(zeilen)
 
     @app.get("/audio/{aid}.mp3")
     async def audio(aid: str, request: Request) -> Response:

@@ -13,6 +13,14 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+def _schluessel(name: str) -> str:
+    """API-Schlüssel ohne mitkopierte Leerzeichen, Zeilenumbrüche, Anführungszeichen oder unsichtbare Zeichen.
+
+    Ein einziges solches Zeichen (z. B. vom Kopieren am iPhone) lässt jede Anfrage als „nicht erreichbar“ scheitern.
+    """
+    return re.sub(r"[^\x21-\x7e]", "", os.environ.get(name, "")).strip("\"'`")
+
+
 def _flag(name: str, default: bool = False) -> bool:
     value = _env(name)
     if not value:
@@ -55,7 +63,7 @@ def _ableiten(geheim: str, zweck: str, laenge: int = 24) -> str:
 @dataclass
 class Settings:
     # Kern
-    anthropic_api_key: str = field(default_factory=lambda: _env("ANTHROPIC_API_KEY"))
+    anthropic_api_key: str = field(default_factory=lambda: _schluessel("ANTHROPIC_API_KEY"))
     token: str = field(default_factory=lambda: _env("ASSISTENT_TOKEN"))
     name: str = field(default_factory=lambda: _env("ASSISTENT_NAME", "Theo"))
     model: str = field(default_factory=lambda: _env("ASSISTENT_MODELL", "claude-haiku-5-5"))
@@ -80,7 +88,7 @@ class Settings:
     weitere_nutzer: str = field(default_factory=lambda: _env("ASSISTENT_WEITERE_NUTZER"))
     # Stimme: edge (gratis), openai, elevenlabs oder aus (dann liest Siri vor)
     stimme: str = field(default_factory=lambda: _env("ASSISTENT_STIMME", "auto"))
-    google_tts_key: str = field(default_factory=lambda: _env("GOOGLE_TTS_KEY"))
+    google_tts_key: str = field(default_factory=lambda: _schluessel("GOOGLE_TTS_KEY"))
     google_stimme: str = field(default_factory=lambda: _env("GOOGLE_STIMME"))
     # Monatliche Grenze für die Google-Stimme (Gratis-Kontingent); darüber spricht die Ersatzstimme
     google_stimme_grenze: int = field(default_factory=lambda: int(_env("GOOGLE_STIMME_GRENZE", "900000")))
