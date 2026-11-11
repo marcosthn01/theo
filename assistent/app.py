@@ -437,16 +437,20 @@ def create_app(
         kanal = str(daten.get("kanal") or request.query_params.get("kanal", "Siri"))
         standort = _standort(daten.get("standort", request.query_params.get("standort", "")))
         als_json = request.query_params.get("format") == "json" or daten.get("format") == "json"
+        # format=mp3: Antwort kommt direkt als Sprachdatei – der Kurzbefehl spielt sie nur noch ab („Ton abspielen“).
+        als_mp3 = request.query_params.get("format") == "mp3"
         # stimme=geraet: das iPhone spricht selbst (Kurzbefehl „Text sprechen“) – dann keine Audiodatei erzeugen
         geraetestimme = (request.query_params.get("stimme") or daten.get("stimme")) == "geraet"
 
         vorab_stimme: dict[str, asyncio.Task] = {}
 
         def vorab(t: str) -> None:
-            if als_json and not geraetestimme and d.stimme and d.stimme.aktiv and t not in vorab_stimme:
+            if (als_json or als_mp3) and not geraetestimme and d.stimme and d.stimme.aktiv and t not in vorab_stimme:
                 vorab_stimme[t] = d.im_hintergrund(d.stimme.sprechen(t))
 
         async def antworten(antwort: str, aktion: dict | None = None, weiter: bool = False) -> Response:
+            if als_mp3:
+                return await _als_mp3(request, antwort, vorab_stimme.get(antwort))
             if not als_json:
                 return PlainTextResponse(antwort)
             audio = ""
@@ -468,7 +472,7 @@ def create_app(
 
         if not text:
             return await antworten("Okay." if als_json else "Ja? Ich hab dich nicht verstanden.")
-        if als_json and _ist_abschied(text):
+        if (als_json or als_mp3) and _ist_abschied(text):
             p.assistent.gespraech.zuletzt = 0  # nächstes Mal frisch anfangen
             return await antworten("Gerne!")
 
@@ -1212,6 +1216,17 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
                     "Diese Seite gibt es nicht. Prüf die Adresse – z. B. …/einrichten?key=DEIN-SCHLÜSSEL (alles klein)."), 404)
         return await http_fehler(request, exc)
 
+    async def _als_mp3(request: Request, text: str, vorab: asyncio.Task | None = None) -> Response:
+        d: Dienste = request.app.state.d
+        mp3 = await vorab if vorab else None  # schon während der Ausführung erzeugt
+        if not mp3 and d.stimme and d.stimme.aktiv:
+            mp3 = await d.stimme.sprechen(text)
+        if not mp3 and d.stimme:  # Hauptstimme weg → kostenlose Ersatzstimme
+            mp3 = await d.stimme.einzeln("edge", text)
+        if mp3:
+            return Response(mp3, media_type="audio/mpeg", headers={"X-Theo-Antwort": quote(text[:500])})
+        return PlainTextResponse(text)
+
     def _fuer_kurzbefehl(request: Request) -> bool:
         return request.url.path.rstrip("/") == "/frage" and request.query_params.get("format") == "json"
 
@@ -1224,6 +1239,9 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
 
     @app.exception_handler(HTTPException)
     async def http_fehler(request: Request, exc: HTTPException):
+        if request.url.path.rstrip("/") == "/frage" and request.query_params.get("format") == "mp3":
+            return await _als_mp3(request, "Mein Schlüssel im Kurzbefehl stimmt nicht. Bitte die Adresse neu einsetzen."
+                                  if exc.status_code == 401 else str(exc.detail))
         if _fuer_kurzbefehl(request):
             # Der Kurzbefehl erwartet immer JSON – sonst meldet Siri nur „Keine Konvertierung von Text in Wörterbuch“.
             if exc.status_code == 401:

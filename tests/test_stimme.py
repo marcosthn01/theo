@@ -248,3 +248,15 @@ def test_kurzbefehl_bekommt_fehler_als_json(tmp_path):
         # „Bearer“ ohne Leerzeichen davor/dahinter klappt trotzdem
         r = c.post("/frage", params={"format": "json"}, headers={"Authorization": "Bearer" + TOKEN}, json={"text": "Hallo"})
         assert r.json()["antwort"] == "Hi."
+
+
+def test_kurzbefehl_bekommt_direkt_eine_sprachdatei(tmp_path):
+    claude = FakeClaude([antwort(text("Morgen um zehn ist Zahnarzt."))])
+    app, _ = _app(claude, tmp_path)
+    with TestClient(app) as c:
+        app.state.d.stimme.__class__ = FakeStimme
+        r = c.post("/frage", params={"key": TOKEN, "format": "mp3"}, json={"text": "Was steht morgen an?"})
+        assert r.headers["content-type"] == "audio/mpeg" and r.content == b"ID3-mp3:Morgen um zehn ist Zahnarzt."
+        falsch = c.post("/frage", params={"key": "falsch", "format": "mp3"}, json={"text": "x"})
+        assert falsch.status_code == 200 and b"Schl" in falsch.content  # Fehler wird vorgelesen
+        assert c.post("/frage", params={"key": TOKEN, "format": "mp3"}, json={"text": "danke"}).content == b"ID3-mp3:Gerne!"
