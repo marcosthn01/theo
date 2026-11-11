@@ -77,7 +77,7 @@ class Telefon:
             f"https://api.twilio.com/2010-04-01/Accounts/{self.sid}/Calls.json",
             auth=(self.sid, self.token),
             data={"To": an, "From": self.nummer, "Url": f"{self.basis}/telefon/start?anruf={aid}", "Method": "POST",
-                  "Timeout": "30", "MachineDetection": "Enable"},
+                  "Timeout": "30"},
             timeout=20,
         )
         if r.status_code >= 300:
