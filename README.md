@@ -78,6 +78,11 @@ Mit Twilio (siehe Einrichtung, Schritt 9) ruft Theo dich an, wenn es dringend is
 sagst „Ruf mich um 18 Uhr an“. Du kannst ihn auch selbst anrufen und ganz normal mit ihm reden –
 er kann dabei alles, was er auch sonst kann. Fremde Nummern weist er ab.
 
+Das Gespräch läuft in **Echtzeit** (Twilio ConversationRelay): Twilio hört zu und spricht mit Theos
+Stimme, Theo antwortet Wort für Wort, sobald Claude die ersten Wörter hat, und du kannst ihm jederzeit
+ins Wort fallen – er hört dann sofort auf und geht auf dich ein. Braucht er ein Werkzeug, sagt er
+kurz „Moment …“. `TELEFON_ECHTZEIT=0` schaltet auf den einfachen Modus (abwechselnd sprechen).
+
 ### Die Theo-App
 
 `/app` auf dem Home-Bildschirm hat vier Bereiche:

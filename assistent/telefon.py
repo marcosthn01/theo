@@ -119,6 +119,22 @@ class Telefon:
                 f'<Say language="de-DE" voice="{ERSATZSTIMME}">Moment.</Say><Pause length="2"/>'
                 f'<Redirect method="POST">{self.basis}/telefon/fertig?anruf={aid}</Redirect></Response>')
 
+    def echtzeit(self, aid: str, begruessung: str, stimme: str, anbieter: str, erkennung: str, modell: str) -> str:
+        """TwiML für ConversationRelay: Twilio hört zu und spricht in Echtzeit, Theo denkt über den WebSocket."""
+        wss = self.basis.replace("https://", "wss://").replace("http://", "ws://") + f"/telefon/relay?anruf={aid}"
+        attr = {
+            "url": wss, "welcomeGreeting": begruessung, "welcomeGreetingInterruptible": "any", "language": "de-DE",
+            "ttsProvider": anbieter, "voice": stimme, "transcriptionProvider": erkennung, "speechModel": modell,
+            "interruptible": "any", "dtmfDetection": "false",
+        }
+        felder = " ".join(f'{k}="{escape(v, quote=True)}"' for k, v in attr.items() if v)
+        return ('<?xml version="1.0" encoding="UTF-8"?><Response>'
+                f'<Connect action="{self.basis}/telefon/ende?anruf={aid}"><ConversationRelay {felder}/></Connect></Response>')
+
+    @staticmethod
+    def auflegen() -> str:
+        return '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>'
+
     @staticmethod
     def ablehnen() -> str:
         return '<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="rejected"/></Response>'

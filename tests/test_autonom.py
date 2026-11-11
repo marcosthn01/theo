@@ -75,14 +75,15 @@ def _twilio_post(c, pfad, params):
     return c.post(pfad, data=params, headers={"X-Twilio-Signature": signatur(TWILIO_TOKEN, url, params)})
 
 
-def test_theo_ruft_an_und_fuehrt_ein_gespraech(tmp_path):
+def test_theo_ruft_an_einfacher_modus(tmp_path):
     netz = FakeNetz()
     claude = FakeClaude([
         antwort(text("Ich ruf dich an."), tool("anrufen", {"grund": "Dein Flug morgen wurde gestrichen."})),
         antwort(text("Ich ruf dich an.")),
         antwort(text("Mach ich – ich schau nach dem nächsten Flug und schick dir die Optionen.")),
     ])
-    s = _settings(tmp_path, twilio_sid="AC1", twilio_token=TWILIO_TOKEN, twilio_nummer="+4930123", telefon_nummer="+49 151 1234567")
+    s = _settings(tmp_path, twilio_sid="AC1", twilio_token=TWILIO_TOKEN, twilio_nummer="+4930123", telefon_nummer="+49 151 1234567",
+                  telefon_echtzeit=False)
     app = create_app(s, client=claude, http_transport=httpx.MockTransport(netz))
     with TestClient(app) as c:
         c.post("/frage", params={"key": TOKEN}, json={"text": "Ruf mich an"})
@@ -126,3 +127,43 @@ def test_skills_werden_gespeichert_und_im_kontext_angeboten(tmp_path):
     assert "Deine Skills" in erste and "Rechnung Vermieter – Mail vom Vermieter mit Rechnung" in erste
     assert {"skill_speichern", "skill_lesen"} <= {t["name"] for t in claude.anfragen[0]["tools"]}
     assert "anrufen" not in {t["name"] for t in claude.anfragen[0]["tools"]}  # ohne Twilio kein Anruf-Werkzeug
+
+
+def test_echtzeit_gespraech_mit_unterbrechen(tmp_path):
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    netz = FakeNetz()
+    claude = FakeClaude([
+        antwort(text("Mach ich – ich schau gleich nach dem nächsten Flug."), tool("erinnerung", {"text": "Flug umbuchen", "wann": "2099-01-01T09:00"})),
+        antwort(text("Steht drin.")),
+    ])
+    s = _settings(tmp_path, twilio_sid="AC1", twilio_token=TWILIO_TOKEN, twilio_nummer="+4930123", telefon_nummer="+49 151 1234567")
+    app = create_app(s, client=claude, http_transport=httpx.MockTransport(netz))
+    with TestClient(app) as c:
+        r = _twilio_post(c, "/telefon/start", {"CallSid": "CA9", "From": "+491511234567"})
+        assert "<ConversationRelay" in r.text and 'voice="de-DE-Chirp3-HD-Charon"' in r.text and 'interruptible="any"' in r.text
+        aid = r.text.split("/telefon/relay?anruf=")[1].split('"')[0]
+        anruf = app.state.d.telefon.anrufe[aid]
+
+        with pytest.raises(WebSocketDisconnect):
+            with c.websocket_connect("/telefon/relay?anruf=gibtsnicht") as ws:
+                ws.receive_json()
+
+        with c.websocket_connect(f"/telefon/relay?anruf={aid}") as ws:
+            ws.send_json({"type": "setup", "callSid": "CA9"})
+            ws.send_json({"type": "prompt", "voicePrompt": "Erinner mich morgen ans Umbuchen", "last": True})
+            gesagt = []
+            while True:
+                m = ws.receive_json()
+                gesagt.append(m["token"])
+                if m["last"]:
+                    break
+            assert "Mach ich" in "".join(gesagt) and "Steht drin." in "".join(gesagt)
+            assert "TELEFONAT" in claude.anfragen[0]["system"]
+            ws.send_json({"type": "interrupt", "utteranceUntilInterrupt": "Steht"})
+            ws.send_json({"type": "prompt", "voicePrompt": "Danke, tschüss", "last": True})
+            assert ws.receive_json()["token"] == "Alles klar, bis später!"
+            assert ws.receive_json() == {"type": "end"}
+        assert anruf.gespraech.messages[-1]["content"] == "Steht – (unterbrochen)"
+        assert aid not in app.state.d.telefon.anrufe

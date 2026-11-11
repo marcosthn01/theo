@@ -156,9 +156,11 @@ Deine letzte Nachricht ist dein Logbuch-Eintrag, kurz, eine Zeile pro Punkt: „
 „→ …“ für das, was auf ihn wartet, „· …“ für Ignoriertes in einer Sammelzeile. Ist nichts Relevantes \
 passiert, antworte nur: NICHTS"""
 
-TELEFON = """TELEFONAT: Du telefonierst gerade live mit ihm. Sprich wie ein Mensch am Telefon: kurze, natürliche \
-Sätze, meist ein bis zwei, keine Aufzählungen, keine Zahlenkolonnen. Erledige Aufträge direkt während des \
-Gesprächs und bestätige kurz. Wenn er sich verabschiedet, verabschiede dich kurz und herzlich."""
+TELEFON = """TELEFONAT: Du telefonierst gerade live mit ihm – wie zwei Menschen am Telefon. Sprich natürlich und \
+locker, meist ein bis zwei kurze Sätze, keine Aufzählungen, keine Zahlenkolonnen, keine Sonderzeichen. Brauchst du \
+ein Werkzeug, sag vorher ganz kurz etwas wie „Moment …“ oder „Schau ich nach.“ – das hört er sofort, während du \
+nachschaust. Er kann dir jederzeit ins Wort fallen; dann geh auf das ein, was er jetzt sagt. Erledige Aufträge \
+direkt im Gespräch und bestätige kurz. Verabschiedet er sich, verabschiede dich kurz und herzlich."""
 
 
 @dataclass
@@ -176,6 +178,15 @@ class Gespraech:
         self.messages = []
         self.runde = 0
         self.vorhaben = None
+
+
+def _verlauf_reparieren(g: "Gespraech") -> None:
+    """Nach einer Unterbrechung: offener Werkzeugaufruf ohne Ergebnis würde die nächste Anfrage kaputt machen."""
+    if g.messages and g.messages[-1]["role"] == "assistant":
+        inhalt = g.messages[-1]["content"]
+        if isinstance(inhalt, list) and any(getattr(b, "type", None) == "tool_use" or (isinstance(b, dict) and b.get("type") == "tool_use")
+                                            for b in inhalt):
+            g.messages = g.messages[:-1]
 
 
 class Assistent:
@@ -428,6 +439,62 @@ class Assistent:
             else:
                 g.benutzt = benutzt
             return fertig, g.geraet_aktion
+
+    async def _stream(self, messages: list, system: str, senden):
+        """Wie _claude, aber der Text geht Wort für Wort sofort raus (fürs Telefon)."""
+        kwargs: dict = {"model": self.model, "max_tokens": 4000, "system": system, "tools": self.tools,
+                        "messages": messages, "cache_control": {"type": "ephemeral"},
+                        "output_config": {"effort": self.effort}}
+        if self.schnell:
+            kwargs["speed"] = "fast"
+        if self.model.startswith(_MIT_FALLBACK):
+            kwargs["fallbacks"] = "default"
+            quelle, extra = getattr(self.client.beta.messages, "stream", None), {"betas": ["server-side-fallback-2026-07-01"]}
+        else:
+            quelle, extra = getattr(self.client.messages, "stream", None), {}
+        if quelle is None:  # Testumgebung ohne Streaming
+            resp = await self._claude_robust(messages, system)
+            text = " ".join(b.text for b in resp.content if b.type == "text").strip()
+            if text:
+                await senden(text)
+            return resp
+        async with quelle(**extra, **kwargs) as stream:
+            async for stueck in stream.text_stream:
+                await senden(stueck)
+            return await stream.get_final_message()
+
+    async def live(self, text: str, gespraech: Gespraech, system_zusatz: str, senden) -> None:
+        """Eine Runde im Echtzeit-Telefonat: streamt die Antwort, führt Werkzeuge aus.
+
+        Der Verlauf wird nach jedem Schritt übernommen, damit eine Unterbrechung (Task wird abgebrochen) ihn
+        gültig zurücklässt; ein halbfertiger Werkzeugaufruf wird zu Beginn der nächsten Runde entfernt.
+        """
+        g = gespraech
+        system = self.system + "\n\n" + system_zusatz
+        async with g.lock:
+            _verlauf_reparieren(g)
+            g.runde += 1
+            vorspann = await self._kontext() if not g.messages else ""
+            g.messages = list(g.messages) + [{"role": "user", "content": f"{vorspann}{self._kopf('Telefon', '')} {text.strip()}"}]
+            try:
+                for _ in range(MAX_SCHRITTE):
+                    resp = await self._stream(g.messages, system, senden)
+                    if resp.stop_reason == "refusal":
+                        await senden("Dabei kann ich leider nicht helfen.")
+                        break
+                    g.messages = g.messages + [{"role": "assistant", "content": resp.content}]
+                    if resp.stop_reason == "pause_turn":
+                        continue
+                    if resp.stop_reason != "tool_use":
+                        break
+                    aufrufe = [b for b in resp.content if b.type == "tool_use"]
+                    ergebnisse = await asyncio.gather(*(self._werkzeug(b, g) for b in aufrufe))
+                    g.messages = g.messages + [{"role": "user", "content": list(ergebnisse)}]
+            except anthropic.APIError:
+                log.exception("Claude im Telefonat")
+                await senden("Sorry, da hat bei mir gerade was gehakt. Sag's bitte nochmal.")
+            finally:
+                g.zuletzt = time.time()
 
     async def selbststaendig(self, auftrag: str, kanal: str = "Selbstständiger Rundgang") -> tuple[str, list[str]]:
         """Ein Durchgang ohne Zuhörer: eigener Gesprächsfaden, Autonomie-Regeln, gibt Text und benutzte Werkzeuge zurück."""

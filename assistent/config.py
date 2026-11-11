@@ -122,6 +122,12 @@ class Settings:
     twilio_token: str = field(default_factory=lambda: _schluessel("TWILIO_AUTH_TOKEN"))
     twilio_nummer: str = field(default_factory=lambda: _env("TWILIO_NUMMER"))
     telefon_nummer: str = field(default_factory=lambda: _env("MEINE_TELEFONNUMMER"))
+    # Echtzeit-Gespräch (Twilio ConversationRelay): reden wie mit einem Menschen, ins Wort fallen erlaubt
+    telefon_echtzeit: bool = field(default_factory=lambda: _flag("TELEFON_ECHTZEIT", True))
+    telefon_stimme: str = field(default_factory=lambda: _env("TELEFON_STIMME") or _env("GOOGLE_STIMME") or "de-DE-Chirp3-HD-Charon")
+    telefon_stimme_anbieter: str = field(default_factory=lambda: _env("TELEFON_STIMME_ANBIETER", "Google"))
+    telefon_erkennung: str = field(default_factory=lambda: _env("TELEFON_ERKENNUNG", "Deepgram"))
+    telefon_erkennung_modell: str = field(default_factory=lambda: _env("TELEFON_ERKENNUNG_MODELL", "nova-3-general"))
     puls_url: str = field(default_factory=lambda: _env("PULS_URL"))
     puls_passwort: str = field(default_factory=lambda: _env("PULS_PASSWORT"))
 

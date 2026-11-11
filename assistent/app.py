@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 
 import anthropic
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pathlib import Path
 
@@ -795,7 +795,70 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
         elif params.get("AnsweredBy", "").startswith("machine"):
             return _twiml(await tel.sagen_und_auflegen(f"{anruf.eroeffnung} Ruf mich zurück, wenn du kannst."))
         anruf.zusatz = TELEFON + f"\n\nDas Gespräch begann mit deinem Satz: „{anruf.eroeffnung}“"
+        if s.telefon_echtzeit:
+            return _twiml(tel.echtzeit(aid, anruf.eroeffnung, s.telefon_stimme, s.telefon_stimme_anbieter,
+                                       s.telefon_erkennung, s.telefon_erkennung_modell))
         return _twiml(await tel.sagen_und_zuhoeren(aid, anruf.eroeffnung))
+
+    @app.post("/telefon/ende")
+    async def telefon_ende(request: Request) -> Response:
+        await _twilio(request)
+        tel: Telefon = request.app.state.d.telefon
+        tel.anrufe.pop(request.query_params.get("anruf", ""), None)
+        return _twiml(tel.auflegen())
+
+    @app.websocket("/telefon/relay")
+    async def telefon_relay(ws: WebSocket) -> None:
+        """Echtzeit-Gespräch: Twilio schickt erkannten Text, Theo antwortet Wort für Wort; Unterbrechung bricht ab."""
+        d: Dienste = ws.app.state.d
+        tel = d.telefon
+        aid = ws.query_params.get("anruf", "")
+        anruf = tel.anrufe.get(aid) if tel else None
+        if anruf is None:  # nur Anrufe, die Twilio gerade über /telefon/start (signiert) angemeldet hat
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        laufend: asyncio.Task | None = None
+
+        async def senden(stueck: str) -> None:
+            if stueck:
+                await ws.send_json({"type": "text", "token": stueck, "last": False})
+
+        async def runde(gesagt: str) -> None:
+            await anruf.person.assistent.live(gesagt, anruf.gespraech, anruf.zusatz, senden)
+            await ws.send_json({"type": "text", "token": "", "last": True})
+
+        async def verabschieden() -> None:
+            await ws.send_json({"type": "text", "token": "Alles klar, bis später!", "last": True})
+            await asyncio.sleep(2.5)
+            await ws.send_json({"type": "end"})
+
+        try:
+            while True:
+                nachricht = await ws.receive_json()
+                art = nachricht.get("type")
+                if art == "prompt":
+                    gesagt = str(nachricht.get("voicePrompt", "")).strip()
+                    if not gesagt:
+                        continue
+                    if laufend and not laufend.done():
+                        laufend.cancel()
+                    if _ist_telefon_abschied(gesagt) or _ist_abschied(gesagt):
+                        laufend = asyncio.create_task(verabschieden())
+                    else:
+                        laufend = asyncio.create_task(runde(gesagt))
+                elif art == "interrupt":
+                    if laufend and not laufend.done():
+                        laufend.cancel()
+                    _gekuerzt(anruf.gespraech, str(nachricht.get("utteranceUntilInterrupt", "")))
+                elif art == "error":
+                    log.warning("Telefon (Echtzeit): %s", nachricht.get("description"))
+        except WebSocketDisconnect:
+            pass
+        finally:
+            if laufend and not laufend.done():
+                laufend.cancel()
+            tel.anrufe.pop(aid, None)
 
     async def _antwort_abwarten(tel: Telefon, aid: str, anruf, sekunden: float) -> Response:
         try:
@@ -1187,6 +1250,15 @@ _ABSCHIEDE = {"danke", "danke dir", "danke schön", "dankeschön", "passt", "pas
 def _ist_abschied(text: str) -> bool:
     t = " ".join(text.lower().replace(",", " ").replace(".", " ").replace("!", " ").split())
     return t in _ABSCHIEDE
+
+
+def _gekuerzt(g: Gespraech, gehoert: str) -> None:
+    """Nach einer Unterbrechung im Verlauf nur das stehen lassen, was er wirklich gehört hat."""
+    if g.messages and g.messages[-1]["role"] == "assistant":
+        inhalt = g.messages[-1]["content"]
+        nur_text = isinstance(inhalt, str) or all(getattr(b, "type", None) == "text" for b in inhalt)
+        if nur_text:
+            g.messages = g.messages[:-1] + [{"role": "assistant", "content": (gehoert.strip() or "…") + " – (unterbrochen)"}]
 
 
 def _ist_telefon_abschied(text: str) -> bool:
