@@ -292,3 +292,30 @@ body.tastatur .toast { bottom: calc(var(--kb) + 70px); }
 @media (min-width: 700px) { .kacheln { grid-template-columns: repeat(4, 1fr); } }
 #heute-gruss { font-size: 30px; line-height: 36px; }
 .mem .art-ico { color: inherit; }
+
+/* ---------- Anruf (Gesprächsmodus) ---------- */
+.anruf { position: fixed; inset: 0; z-index: 100; color: #fff; display: flex; flex-direction: column; align-items: center;
+  padding: calc(40px + env(safe-area-inset-top)) 24px calc(36px + env(safe-area-inset-bottom));
+  background: radial-gradient(120% 80% at 50% 30%, #1d5c52 0%, #0d2b2a 55%, #050f10 100%); opacity: 0; transition: opacity .3s; }
+.anruf.auf { opacity: 1; }
+.a-oben { text-align: center; }
+.a-name { font-size: 34px; font-weight: 600; letter-spacing: .3px; }
+.a-status { font-size: 17px; opacity: .75; margin-top: 4px; min-height: 22px; }
+.a-mitte { flex: 1; display: grid; place-items: center; width: 100%; }
+.a-ring { position: relative; display: grid; place-items: center; }
+.a-ring::before, .a-ring::after { content: ""; position: absolute; width: 150px; height: 150px; border-radius: 50%; border: 2px solid rgba(94,234,212,.5); opacity: 0; }
+.anruf[data-phase=hoert] .a-ring::before { animation: welle 1.8s ease-out infinite; }
+.anruf[data-phase=hoert] .a-ring::after { animation: welle 1.8s ease-out .9s infinite; }
+.anruf[data-phase=spricht] .avatar { animation: sprechen .5s ease-in-out infinite alternate; }
+.anruf[data-phase=denkt] .avatar { animation: denken 1.2s ease-in-out infinite; }
+.anruf .avatar.gross { width: 150px; height: 150px; font-size: 64px; margin: 0; box-shadow: 0 20px 60px rgba(43,182,115,.35); }
+@keyframes welle { from { transform: scale(1); opacity: .8; } to { transform: scale(1.7); opacity: 0; } }
+@keyframes sprechen { from { transform: scale(1); } to { transform: scale(1.06); } }
+@keyframes denken { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.a-text { width: 100%; max-width: 480px; min-height: 120px; text-align: center; }
+.a-gesagt { font-size: 17px; opacity: .65; margin: 0 0 10px; -webkit-user-select: text; user-select: text; }
+.a-antwort { font-size: 20px; line-height: 1.35; margin: 0; -webkit-user-select: text; user-select: text; max-height: 30vh; overflow-y: auto; }
+.a-unten { padding-top: 20px; }
+.rund.auflegen { width: 72px; height: 72px; background: #ff3b30; color: #fff; font-size: 32px; box-shadow: 0 10px 30px rgba(255,59,48,.4); }
+.rund.auflegen .ico { transform: rotate(135deg); }
+.rund.auflegen:active { transform: scale(.94); }

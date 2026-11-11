@@ -736,6 +736,32 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
         await request.app.state.d.nachschicken(p, text)
         return {"bericht": text}
 
+    @app.post("/api/hoeren")
+    async def hoeren(request: Request) -> dict:
+        """Sprache → Text für den Gesprächsmodus der App, falls das iPhone dort nicht selbst diktieren lässt.
+
+        Google Speech-to-Text mit demselben Schlüssel wie die Stimme (GOOGLE_TTS_KEY); 60 Minuten im Monat gratis.
+        Die App schickt 16-kHz-WAV (LINEAR16) als Base64.
+        """
+        person(request)
+        if not s.google_tts_key:
+            raise HTTPException(400, "Für Sprache braucht Theo GOOGLE_TTS_KEY (Speech-to-Text).")
+        daten = await request.json()
+        audio = str(daten.get("audio", ""))
+        if not audio or len(audio) > 3_000_000:
+            raise HTTPException(400, "Kein oder zu langes Audio.")
+        r = await request.app.state.http.post(
+            "https://speech.googleapis.com/v1/speech:recognize", params={"key": s.google_tts_key}, timeout=20,
+            json={"config": {"encoding": "LINEAR16", "sampleRateHertz": int(daten.get("rate") or 16000),
+                             "languageCode": "de-DE", "enableAutomaticPunctuation": True, "model": "latest_short"},
+                  "audio": {"content": audio}})
+        if r.status_code >= 400:
+            log.warning("Speech-to-Text: %s %s", r.status_code, r.text[:300])
+            raise HTTPException(502, "Spracherkennung ging nicht. In Google Cloud „Cloud Speech-to-Text API“ aktivieren "
+                                     "und beim API-Schlüssel freigeben.")
+        teile = [a["alternatives"][0].get("transcript", "") for a in r.json().get("results", []) if a.get("alternatives")]
+        return {"text": " ".join(x.strip() for x in teile if x.strip())}
+
     def _twiml(xml: str) -> Response:
         return Response(xml, media_type="application/xml")
 

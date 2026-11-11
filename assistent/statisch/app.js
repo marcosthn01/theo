@@ -31,6 +31,7 @@ const ICON = {
   tonAus: S('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>'),
   lupe: S('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>'),
   neuLaden: S('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>'),
+  hoerer: S('<path fill="currentColor" stroke="none" d="M6.6 10.8a15.2 15.2 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/>'),
   play: S('<path fill="currentColor" stroke="none" d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z"/>'),
 };
 function ico(name) { const s = document.createElement('span'); s.className = 'ico'; s.innerHTML = ICON[name] || ''; return s; }
@@ -317,6 +318,142 @@ if (mikroKnopf) mikroKnopf.addEventListener('click', () => {
   } catch (e) { erkennung = null; toast('Diktieren geht hier nicht – nimm das Mikro auf der Tastatur.'); }
 });
 LADER.chat = () => { chatZeichnen(); feldAnpassen(); };
+
+/* ============================== Anruf: freihändiges Gespräch ============================== */
+const anruf = { an: false, ohneSR: false, sr: null, stopp: null, wake: null, el: null, nichts: 0 };
+const ABSCHIED = /^(danke|danke dir|dankeschön|tschüss|tschüs|ciao|bis später|bis dann|das war's|das wars|ende|auflegen|leg auf)\b/i;
+
+function anrufStatus(phase, text) {
+  if (!anruf.el) return;
+  anruf.el.dataset.phase = phase;
+  anruf.el.querySelector('.a-status').textContent = text;
+}
+function anrufZeile(cls, text) { if (anruf.el) anruf.el.querySelector(cls).textContent = text; }
+
+async function anrufStart() {
+  if (anruf.an) return;
+  audioEntsperren(); anruf.an = true; anruf.nichts = 0;
+  anruf.el = h('div.anruf', { 'data-phase': 'verbinde' },
+    h('div.a-oben', h('div.a-name', NAME), h('div.a-status', 'Verbinde …')),
+    h('div.a-mitte', h('div.a-ring', h('div.avatar.gross', { onclick: unterbrechen }, NAME[0]))),
+    h('div.a-text', h('p.a-gesagt'), h('p.a-antwort')),
+    h('div.a-unten', h('button.rund.auflegen', { 'aria-label': 'Auflegen', onclick: anrufEnde }, ico('hoerer'))));
+  document.body.append(anruf.el);
+  requestAnimationFrame(() => anruf.el.classList.add('auf'));
+  try { anruf.wake = navigator.wakeLock ? await navigator.wakeLock.request('screen') : null; } catch (e) { anruf.wake = null; }
+  ton(660, .12); setTimeout(() => ton(880, .14), 160);
+  await new Promise(r => setTimeout(r, 450));
+  while (anruf.an) {
+    anrufStatus('hoert', 'Ich höre zu …');
+    const text = (await zuhoeren()).trim();
+    if (!anruf.an) break;
+    if (!text) {
+      anruf.nichts++;
+      if (anruf.nichts >= 3) { await sagen('Okay, ich bin da, wenn du mich brauchst.'); anrufEnde(); break; }
+      continue;
+    }
+    anruf.nichts = 0; anrufZeile('.a-gesagt', '„' + text + '“'); anrufZeile('.a-antwort', '');
+    if (ABSCHIED.test(text) && text.length < 40) { await sagen('Alles klar, bis später!'); anrufEnde(); break; }
+    verlauf.push({ wer: 'ich', text, zeit: Date.now() });
+    anrufStatus('denkt', NAME + ' denkt nach …');
+    let r;
+    try { r = await post('/frage?format=json&warten=90', { text, kanal: 'Theo-App Gespräch (gesprochen)' }); }
+    catch (e) { r = { antwort: 'Da hat was gehakt. Sag\'s bitte nochmal.' }; }
+    if (!anruf.an) break;
+    verlauf.push({ wer: 'theo', text: r.antwort, zeit: Date.now() }); merk('theo-verlauf', verlauf.slice(-120));
+    anrufZeile('.a-antwort', r.antwort);
+    await sagen(r.antwort, r.audio);
+  }
+}
+function anrufEnde() {
+  if (!anruf.an && !anruf.el) return;
+  anruf.an = false;
+  try { anruf.sr && anruf.sr.abort(); } catch (e) { /* egal */ }
+  try { anruf.stopp && anruf.stopp(); } catch (e) { /* egal */ }
+  try { spieler.pause(); window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* egal */ }
+  try { anruf.wake && anruf.wake.release(); } catch (e) { /* egal */ }
+  ton(440, .15);
+  const el = anruf.el; anruf.el = null;
+  if (el) { el.classList.remove('auf'); setTimeout(() => el.remove(), 350); }
+  chatZeichnen();
+}
+function unterbrechen() { // Antippen, während er spricht: sofort wieder zuhören
+  if (anruf.el && anruf.el.dataset.phase === 'spricht') { spieler.pause(); window.speechSynthesis && speechSynthesis.cancel(); if (anruf.fertig) anruf.fertig(); }
+}
+let tonCtx = null;
+function ton(freq, dauer) {
+  try {
+    tonCtx = tonCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = tonCtx.createOscillator(), g = tonCtx.createGain();
+    o.frequency.value = freq; g.gain.setValueAtTime(.12, tonCtx.currentTime); g.gain.exponentialRampToValueAtTime(.0001, tonCtx.currentTime + dauer);
+    o.connect(g); g.connect(tonCtx.destination); o.start(); o.stop(tonCtx.currentTime + dauer);
+  } catch (e) { /* ohne Ton */ }
+}
+function sagen(text, audio) {
+  anrufStatus('spricht', NAME + ' spricht …');
+  return new Promise(fertig => {
+    let erledigt = false;
+    const ende = () => { if (!erledigt) { erledigt = true; anruf.fertig = null; fertig(); } };
+    anruf.fertig = ende;
+    const geraet = () => {
+      if (!window.speechSynthesis) return ende();
+      speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE';
+      const s = geraetestimme(); if (s) u.voice = s; u.onend = ende; u.onerror = ende; speechSynthesis.speak(u);
+      setTimeout(ende, 4000 + text.length * 90);
+    };
+    if (audio) { spieler.onended = ende; spieler.onerror = geraet; spieler.src = audio; spieler.play().catch(geraet); }
+    else geraet();
+  });
+}
+function zuhoeren() {
+  if (SR && !anruf.ohneSR) {
+    return new Promise(fertig => {
+      let text = '', ausweichen = false;
+      try {
+        const sr = anruf.sr = new SR(); sr.lang = 'de-DE'; sr.interimResults = true; sr.continuous = false;
+        sr.onresult = e => { text = [...e.results].map(r => r[0].transcript).join(' '); anrufZeile('.a-gesagt', text); };
+        sr.onerror = e => { if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) { anruf.ohneSR = true; ausweichen = true; } };
+        sr.onend = () => { anruf.sr = null; ausweichen ? fertig(aufnehmen()) : fertig(text); };
+        sr.start();
+      } catch (e) { anruf.ohneSR = true; fertig(aufnehmen()); }
+    });
+  }
+  return aufnehmen();
+}
+/* Eigene Aufnahme mit Pausen-Erkennung → Text über den Server (Google Speech-to-Text) */
+async function aufnehmen() {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) { toast('Mikrofon nicht erlaubt – in den iPhone-Einstellungen freigeben.'); anrufEnde(); return ''; }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const quelle = ctx.createMediaStreamSource(stream), proz = ctx.createScriptProcessor(4096, 1, 1);
+  const stuecke = []; let boden = null, gesprochen = false, stille = 0, start = performance.now();
+  const pcm = await new Promise(fertig => {
+    const stopp = () => { try { proz.disconnect(); quelle.disconnect(); } catch (e) { /* egal */ } stream.getTracks().forEach(x => x.stop()); ctx.close(); fertig(stuecke); };
+    anruf.stopp = () => { stuecke.length = 0; stopp(); };
+    proz.onaudioprocess = e => {
+      const d = e.inputBuffer.getChannelData(0); let summe = 0; for (const x of d) summe += x * x;
+      const rms = Math.sqrt(summe / d.length), ms = d.length / ctx.sampleRate * 1000, vergangen = performance.now() - start;
+      if (boden == null || (!gesprochen && vergangen < 400)) boden = boden == null ? rms : Math.min(boden, rms);
+      const schwelle = Math.max(0.012, boden * 3);
+      if (rms > schwelle) { gesprochen = true; stille = 0; } else if (gesprochen) stille += ms;
+      if (gesprochen) stuecke.push(new Float32Array(d));
+      if ((gesprochen && stille > 1100) || vergangen > 25000 || (!gesprochen && vergangen > 8000)) stopp();
+    };
+    quelle.connect(proz); proz.connect(ctx.destination);
+  });
+  anruf.stopp = null;
+  if (!pcm.length || !anruf.an) return '';
+  anrufStatus('denkt', 'Verstehe …');
+  // auf 16 kHz herunterrechnen, als 16-Bit-PCM
+  const roh = new Float32Array(pcm.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of pcm) { roh.set(x, o); o += x.length; }
+  const faktor = ctx.sampleRate / 16000, n = Math.floor(roh.length / faktor), int = new Int16Array(n);
+  for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, roh[Math.floor(i * faktor)])); int[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+  let bin = ''; const bytes = new Uint8Array(int.buffer); for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  try { return (await post('/api/hoeren', { audio: btoa(bin), rate: 16000 })).text || ''; }
+  catch (e) { toast(e.message, { dauer: 6000 }); anrufEnde(); return ''; }
+}
+$('#anrufen').addEventListener('click', anrufStart);
 
 /* ============================== Heute ============================== */
 let heuteDaten = lies('theo-heute', null);

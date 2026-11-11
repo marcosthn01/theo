@@ -240,6 +240,7 @@ def app(*, assistent: str, basis: str, token: str, person: str, start: str = "ch
 <section class="view" id="v-chat" hidden>
   <header class="chat-kopf"><div class="avatar">{escape(assistent[:1])}</div>
     <div class="wer"><div class="name">{a}</div><div class="status" id="chat-status">online</div></div>
+    <button class="knopf-nav" id="anrufen" aria-label="{a} anrufen">{_ICO_HOERER}</button>
     <button class="knopf-nav" id="ton" aria-label="Vorlesen"></button>{zahnrad}</header>
   <div class="verlauf" id="verlauf" aria-live="polite"></div>
   <div class="composer"><textarea id="fragefeld" rows="1" placeholder="Schreib {a} …" enterkeyhint="send" autocomplete="off" autocapitalize="sentences"></textarea>
@@ -279,6 +280,9 @@ def _svg(pfad: str, breite: str = "1.9") -> str:
             f'stroke-linecap="round" stroke-linejoin="round">{pfad}</svg>')
 
 
+_ICO_HOERER = ('<svg viewBox="0 0 24 24" width="1em" height="1em"><path fill="currentColor" d="M6.6 10.8a15.2 15.2 0 0 0 6.6 '
+               '6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 '
+               '.4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg>')
 _ICO_PLUS = _svg('<path d="M12 5v14M5 12h14"/>', "2.4")
 _ICO_HOCH = _svg('<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>', "2.6")
 _ICO_MIKRO = _svg('<rect x="9" y="2.8" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3.5"/>')
