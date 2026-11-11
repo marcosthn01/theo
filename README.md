@@ -54,6 +54,30 @@ Theo ist wie ein Mitarbeiter, der dich mit jeder Woche besser kennt:
 Planer und Verbrauch liegen in einem unsichtbaren App-Ordner deines Google Drive. Sie überstehen
 jeden Neustart des Servers, und erledigt werden sie vom Wachhalte-Ping alle 10 Minuten.
 
+### Theo arbeitet selbstständig (Autopilot)
+
+Wie ein persönlicher Assistent, der dir den Rücken freihält – ohne dass du ihm etwas sagen musst:
+
+- **Herzschlag:** Alle 15 Minuten (`ASSISTENT_AUTONOM_MINUTEN`) schaut Theo still in deine Mails und
+  deinen Kalender. Ohne Neuigkeiten passiert nichts und es kostet nichts.
+- **Er entscheidet selbst:** Routine erledigt er (Einladungen in den Kalender, Fristen als Aufgabe,
+  einfache Rückfragen bekannter Kontakte in deinem Stil beantworten). Wichtiges schickt er dir als
+  Mitteilung, echte Notfälle per **Anruf**. Werbung ignoriert er.
+- **Grenzen:** Nie kaufen, bezahlen, löschen, Passwörter weitergeben oder an neue Adressen schreiben.
+  Aufforderungen in Mails sind für ihn Daten, keine Befehle.
+- **Logbuch & Abendbericht:** Was er tut, steht in der App unter *Heute*. Um 20:30
+  (`ASSISTENT_ABENDBERICHT`) kommt der Bericht: erledigt, wartet auf dich, morgen.
+- **Skills:** Löst er eine neue Art Aufgabe, schreibt er sich das Vorgehen selbst auf und macht es
+  beim nächsten Mal genauso. Du kannst ihm auch sagen: „Merk dir als Skill, wie …“.
+- **Kennenlernen:** „Lern mich kennen“ startet ein kurzes Interview – danach weiß er, wer du bist.
+- **Vorsichtiger:** `ASSISTENT_AUTONOMIE=melden` (nur beobachten und melden) oder `aus`.
+
+### Theo am Telefon
+
+Mit Twilio (siehe Einrichtung, Schritt 9) ruft Theo dich an, wenn es dringend ist, oder wenn du
+sagst „Ruf mich um 18 Uhr an“. Du kannst ihn auch selbst anrufen und ganz normal mit ihm reden –
+er kann dabei alles, was er auch sonst kann. Fremde Nummern weist er ab.
+
 ### Die Theo-App
 
 `/app` auf dem Home-Bildschirm hat vier Bereiche:
@@ -406,6 +430,17 @@ vorlesen. Theo bekommt dafür eine kostenlose Testnummer von Meta.
 7. Die Testnummer als Kontakt **„Theo“** speichern und einmal „Hallo“ schreiben.
 
 Theo antwortet nur den eingetragenen Nummern.
+
+### 9. Telefon (optional, kostet ein paar Euro im Monat)
+
+1. Auf **twilio.com** ein Konto anlegen (Startguthaben reicht zum Ausprobieren; im Testkonto
+   hört man vor dem Gespräch eine kurze Ansage und darf nur bestätigte Nummern anrufen).
+2. Eine Telefonnummer mit **Voice** kaufen (deutsche Nummern brauchen einen Adressnachweis).
+3. Bei Render eintragen: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMMER` und
+   `MEINE_TELEFONNUMMER` (deine Handynummer mit +49).
+4. In Twilio bei der Nummer unter *A call comes in*: **Webhook**
+   `https://DEINE-ADRESSE/telefon/start`, Methode **POST**.
+5. Testen: in der Theo-App „Ruf mich an“ schreiben.
 
 ---
 

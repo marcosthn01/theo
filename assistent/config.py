@@ -62,6 +62,7 @@ class Nutzer:
     zuhause: str = ""
     puls_url: str = ""
     puls_passwort: str = ""
+    telefon: str = ""  # Handynummer, unter der Theo anruft bzw. Anrufe annimmt
 
 
 def _ableiten(geheim: str, zweck: str, laenge: int = 24) -> str:
@@ -112,6 +113,15 @@ class Settings:
     # Mails an bekannte Kontakte ohne Rückfrage abschicken
     mail_direkt: bool = field(default_factory=lambda: _flag("ASSISTENT_MAIL_DIREKT", True))
     lern_modell: str = field(default_factory=lambda: _env("ASSISTENT_LERN_MODELL", "claude-haiku-5-5"))
+    # Autopilot: Theo arbeitet selbstständig (voll = erledigt Routine selbst, melden = nur beobachten, aus)
+    autonomie: str = field(default_factory=lambda: _env("ASSISTENT_AUTONOMIE", "voll").lower())
+    autonom_minuten: float = field(default_factory=lambda: float(_env("ASSISTENT_AUTONOM_MINUTEN", "15")))
+    abendbericht: str = field(default_factory=lambda: _env("ASSISTENT_ABENDBERICHT", "20:30"))
+    # Telefon (Twilio): Theo ruft an und nimmt Anrufe an
+    twilio_sid: str = field(default_factory=lambda: _schluessel("TWILIO_ACCOUNT_SID"))
+    twilio_token: str = field(default_factory=lambda: _schluessel("TWILIO_AUTH_TOKEN"))
+    twilio_nummer: str = field(default_factory=lambda: _env("TWILIO_NUMMER"))
+    telefon_nummer: str = field(default_factory=lambda: _env("MEINE_TELEFONNUMMER"))
     puls_url: str = field(default_factory=lambda: _env("PULS_URL"))
     puls_passwort: str = field(default_factory=lambda: _env("PULS_PASSWORT"))
 
@@ -150,6 +160,10 @@ class Settings:
         return bool(self.wa_token and self.wa_phone_number_id)
 
     @property
+    def telefon_aktiv(self) -> bool:
+        return bool(self.twilio_sid and self.twilio_token and self.twilio_nummer)
+
+    @property
     def google_app(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
 
@@ -173,6 +187,7 @@ class Settings:
                 zuhause=self.zuhause,
                 puls_url=self.puls_url,
                 puls_passwort=self.puls_passwort,
+                telefon=self.telefon_nummer or self.wa_meine_nummer,
             )
         ]
         for roh in re.split(r"[,;]", self.weitere_nutzer):
@@ -203,6 +218,7 @@ class Settings:
                     zuhause=_env(p + "ZUHAUSE"),
                     puls_url=_env(p + "PULS_URL"),
                     puls_passwort=_env(p + "PULS_PASSWORT"),
+                    telefon=_env(p + "TELEFONNUMMER") or _env(p + "WHATSAPP_NUMMER"),
                 )
             )
         return alle

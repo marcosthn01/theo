@@ -36,7 +36,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 
 from . import seiten
 from .ablage import DateiAblage, DriveAblage, Speicherstand
-from .agent import Assistent
+from .agent import TELEFON, Assistent, Gespraech
+from .autonom import Autopilot
 from .config import Nutzer, Settings, nur_ziffern
 from .einkauf import DateiListen, Einkauf, GoogleListen
 from .gedaechtnis import DateiGedaechtnis, GoogleGedaechtnis
@@ -48,6 +49,9 @@ from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
 from .stil import stil_lernen
 from .stimme import AUSWAHL, Stimme
+from .skills import SkillSpeicher
+from .telefon import Telefon
+from .telefon import signatur_ok as twilio_echt
 from .webpush import WebPush
 from .tools import Werkzeuge
 from .unterwegs import Unterwegs
@@ -83,6 +87,7 @@ class Person:
     assistent: Assistent
     ntfy: Ntfy | None
     google_verbunden: bool
+    autopilot: Autopilot | None = None
 
 
 @dataclass
@@ -96,6 +101,7 @@ class Dienste:
     webpush: WebPush | None = None
     lern_client: anthropic.AsyncAnthropic | None = None
     kennenlernen: Speicherstand | None = None
+    telefon: Telefon | None = None
     _plan_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hintergrund: set = field(default_factory=set)
     gesehen: deque = field(default_factory=lambda: deque(maxlen=500))
@@ -126,7 +132,9 @@ class Dienste:
             for p in faellig:
                 person = self.personen.get(p.get("person", "")) or self.haupt
                 try:
-                    if p["typ"] == "nachkauf":
+                    if p["typ"] == "anruf":
+                        await self.anrufen(person.nutzer.id, p["text"])
+                    elif p["typ"] == "nachkauf":
                         r = await self.einkauf.hinzufuegen(p.get("liste", ""), [p.get("artikel", p["text"])])
                         if r["hinzugefuegt"]:
                             laden = r["liste"].removeprefix("Einkauf").strip() or "Einkaufs"
@@ -137,6 +145,30 @@ class Dienste:
                 except Exception:
                     log.exception("Geplanter Eintrag fehlgeschlagen")
             return len(faellig)
+
+    def fuer_telefon(self, nummer: str) -> Person | None:
+        z = nur_ziffern(nummer)[-9:]
+        return next((p for p in self.personen.values() if len(z) == 9 and nur_ziffern(p.nutzer.telefon)[-9:] == z), None)
+
+    async def anrufen(self, nutzer_id: str, grund: str) -> str:
+        """Theo ruft die Person an; geht das nicht, kommt der Anlass als Mitteilung."""
+        person = self.personen.get(nutzer_id) or self.haupt
+        if not self.telefon:
+            await self.nachschicken(person, f"📞 {grund}")
+            return "Telefon ist nicht eingerichtet – als Mitteilung geschickt."
+        eroeffnung = f"Hey {person.nutzer.name or 'du'}, hier ist {self.s.name}. {grund}".strip()
+        ergebnis = await self.telefon.anrufen(person, person.nutzer.telefon, eroeffnung, Gespraech())
+        if not ergebnis.startswith("Ich rufe"):
+            await self.nachschicken(person, f"📞 {grund}")
+        return ergebnis
+
+    async def autopilot_takt(self, sofort: bool = False) -> None:
+        for p in self.personen.values():
+            if p.autopilot:
+                try:
+                    await p.autopilot.takt(sofort=sofort)
+                except Exception:
+                    log.exception("Autopilot (%s)", p.nutzer.id)
 
     async def selbst_kennenlernen(self) -> None:
         """Einmalig pro Person und ohne Zutun: Mail-Stil und wichtige Menschen aus den gesendeten Mails lernen."""
@@ -207,6 +239,7 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
     webpush = WebPush(Speicherstand(ablage, "push"), http, s.adresse)
 
     personen: dict[str, Person] = {}
+    dienste: list[Dienste] = []  # wird unten gefüllt – für Rückrufe aus den Werkzeugen
     for n in alle:
         kalender = aufgaben = kontakte = None
         postfaecher = []
@@ -251,6 +284,8 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             websuche=s.websuche,
             stadt=s.stadt,
             zeitzone=s.zeitzone,
+            skills=SkillSpeicher(Speicherstand(ablage, f"skills-{n.id}")),
+            anrufen=(lambda grund, _id=n.id: dienste[0].anrufen(_id, grund)) if s.telefon_aktiv and n.telefon else None,
         )
         andere = [x.name for x in alle if x is not n and x.name]
         assistent = Assistent(
@@ -258,13 +293,27 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
             zeitzone=s.zeitzone, nutzername=n.name, mitbewohner=andere, gespraech_minuten=s.gespraech_minuten,
             lerner=Lerner(client, s.lern_modell, gedaechtnis, n.name) if s.lernen else None,
         )
-        personen[n.id] = Person(n, assistent, ntfy, google_ok)
+        autopilot = None
+        if s.autonomie != "aus" and postfaecher:
+            autopilot = Autopilot(assistent, Speicherstand(ablage, f"autonom-{n.id}"), aufs_handy, s.zeitzone,
+                                  minuten=s.autonom_minuten, abendbericht=s.abendbericht, modus=s.autonomie)
+            assistent.logbuch_quelle = autopilot.logbuch
+        personen[n.id] = Person(n, assistent, ntfy, google_ok, autopilot)
     stimme = Stimme(http, s.stimme, openai_key=s.openai_key, elevenlabs_key=s.elevenlabs_key, google_key=s.google_tts_key,
                     stimmen={"google": s.google_stimme, "openai": s.openai_stimme, "elevenlabs": s.elevenlabs_stimme,
                              "edge": s.edge_stimme},
                     zaehler=Speicherstand(ablage, "stimme"), google_grenze=s.google_stimme_grenze)
-    return Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme,
-                   webpush=webpush, lern_client=client, kennenlernen=Speicherstand(ablage, "kennenlernen"))
+    telefon = None
+    if s.telefon_aktiv and s.adresse:
+        async def stimme_url(text: str) -> str:
+            mp3 = await stimme.sprechen(text) if stimme.aktiv else None
+            return f"{s.adresse.rstrip('/')}/audio/{stimme.ablegen(mp3)}.mp3" if mp3 else ""
+
+        telefon = Telefon(http, s.twilio_sid, s.twilio_token, s.twilio_nummer, s.adresse, sprechen=stimme_url)
+    d = Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme,
+                webpush=webpush, lern_client=client, kennenlernen=Speicherstand(ablage, "kennenlernen"), telefon=telefon)
+    dienste.append(d)
+    return d
 
 
 _TERMIN = re.compile(r"\w+ (\d{2})\.(\d{2})\.(\d{4})(?: (\d{2}:\d{2})–(\d{2}:\d{2}))?")
@@ -338,6 +387,7 @@ def create_app(
                         await d.plaene_ausfuehren()
                     except Exception:
                         log.exception("Planer")
+                    d.im_hintergrund(d.autopilot_takt())  # arbeitet nur alle ASSISTENT_AUTONOM_MINUTEN wirklich
                     await asyncio.sleep(30)
 
             schleife = asyncio.create_task(plan_schleife())
@@ -661,6 +711,111 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
         d.im_hintergrund(ausfuehren())
         return PlainTextResponse("Angenommen.", status_code=202)
 
+    # ------------------------------------------------------------------ Autopilot & Telefon
+
+    @app.post("/api/autopilot/jetzt")
+    async def autopilot_jetzt(request: Request) -> dict:
+        """Rundgang sofort (zum Ausprobieren) – sonst läuft er von selbst alle paar Minuten."""
+        p = person(request)
+        if not p.autopilot:
+            raise HTTPException(400, "Der Autopilot braucht ein verbundenes Postfach (Google).")
+        eintrag = await p.autopilot.takt(sofort=True)
+        return {"eintrag": eintrag or "Nichts Neues – alles im Griff."}
+
+    @app.get("/api/logbuch")
+    async def api_logbuch(request: Request) -> list:
+        p = person(request)
+        return await p.autopilot.logbuch(int(request.query_params.get("tage", "3"))) if p.autopilot else []
+
+    @app.post("/api/abendbericht")
+    async def api_abendbericht(request: Request) -> dict:
+        p = person(request)
+        if not p.autopilot:
+            raise HTTPException(400, "Der Autopilot braucht ein verbundenes Postfach (Google).")
+        text = await p.autopilot.bericht()
+        await request.app.state.d.nachschicken(p, text)
+        return {"bericht": text}
+
+    def _twiml(xml: str) -> Response:
+        return Response(xml, media_type="application/xml")
+
+    async def _twilio(request: Request) -> dict[str, str]:
+        d: Dienste = request.app.state.d
+        if not d.telefon:
+            raise HTTPException(404, "Telefon ist nicht eingerichtet.")
+        params = {k: str(v) for k, v in (await request.form()).items()}
+        url = s.adresse.rstrip("/") + request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        if not twilio_echt(s.twilio_token, url, params, request.headers.get("x-twilio-signature", "")):
+            log.warning("Telefon: ungültige Twilio-Signatur für %s", request.url.path)
+            raise HTTPException(403, "Signatur falsch.")
+        return params
+
+    @app.post("/telefon/start")
+    async def telefon_start(request: Request) -> Response:
+        params = await _twilio(request)
+        d: Dienste = request.app.state.d
+        tel = d.telefon
+        aid = request.query_params.get("anruf", "")
+        anruf = tel.anrufe.get(aid)
+        if anruf is None:  # du rufst Theo an
+            p = d.fuer_telefon(params.get("From", ""))
+            if p is None:
+                log.info("Telefon: fremder Anrufer abgewiesen")
+                return _twiml(tel.ablehnen())
+            from .telefon import Anruf
+            aid = secrets.token_urlsafe(12)
+            anruf = Anruf(person=p, gespraech=Gespraech(), eroeffnung=f"Hey {p.nutzer.name or ''}, was gibt's?".replace("Hey ,", "Hey,"))
+            tel.anrufe[aid] = anruf
+        elif params.get("AnsweredBy", "").startswith("machine"):
+            return _twiml(await tel.sagen_und_auflegen(f"{anruf.eroeffnung} Ruf mich zurück, wenn du kannst."))
+        anruf.zusatz = TELEFON + f"\n\nDas Gespräch begann mit deinem Satz: „{anruf.eroeffnung}“"
+        return _twiml(await tel.sagen_und_zuhoeren(aid, anruf.eroeffnung))
+
+    async def _antwort_abwarten(tel: Telefon, aid: str, anruf, sekunden: float) -> Response:
+        try:
+            text, _ = await asyncio.wait_for(asyncio.shield(anruf.laufend), sekunden)
+        except asyncio.TimeoutError:
+            return _twiml(await tel.warten(aid))
+        except Exception:
+            log.exception("Telefon: Antwort fehlgeschlagen")
+            anruf.laufend = None
+            return _twiml(await tel.sagen_und_zuhoeren(aid, "Da hat bei mir was gehakt. Sag's bitte nochmal?"))
+        anruf.laufend = None
+        return _twiml(await tel.sagen_und_zuhoeren(aid, text))
+
+    @app.post("/telefon/weiter")
+    async def telefon_weiter(request: Request) -> Response:
+        params = await _twilio(request)
+        tel: Telefon = request.app.state.d.telefon
+        aid = request.query_params.get("anruf", "")
+        anruf = tel.anrufe.get(aid)
+        if anruf is None:
+            return _twiml(await tel.sagen_und_auflegen("Die Verbindung ist abgelaufen. Ruf einfach nochmal an."))
+        gesagt = params.get("SpeechResult", "").strip()
+        if not gesagt:
+            anruf.leer += 1
+            if anruf.leer >= 2:
+                return _twiml(await tel.sagen_und_auflegen("Okay, ich bin da, wenn du mich brauchst. Bis dann!"))
+            return _twiml(await tel.sagen_und_zuhoeren(aid, "Bist du noch dran?"))
+        anruf.leer = 0
+        if _ist_abschied(gesagt) or _ist_telefon_abschied(gesagt):
+            tel.anrufe.pop(aid, None)
+            return _twiml(await tel.sagen_und_auflegen("Alles klar, bis später!"))
+        anruf.laufend = asyncio.create_task(anruf.person.assistent.frage_geraet(
+            gesagt, "Telefon", gespraech=anruf.gespraech, system_zusatz=anruf.zusatz))
+        return await _antwort_abwarten(tel, aid, anruf, 9)
+
+    @app.post("/telefon/fertig")
+    async def telefon_fertig(request: Request) -> Response:
+        await _twilio(request)
+        tel: Telefon = request.app.state.d.telefon
+        aid = request.query_params.get("anruf", "")
+        anruf = tel.anrufe.get(aid)
+        if anruf is None or anruf.laufend is None:
+            return _twiml(await tel.sagen_und_zuhoeren(aid, "Was kann ich noch für dich tun?") if anruf else
+                          await tel.sagen_und_auflegen("Bis später!"))
+        return await _antwort_abwarten(tel, aid, anruf, 10)
+
     # ------------------------------------------------------------------ Seiten
 
     @app.get("/einrichten", response_class=HTMLResponse)
@@ -765,7 +920,13 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
         )
         termine = None if k is None else [t for t in k if t["datum"] == heute.isoformat()]
         woche = None if k is None else [t for t in k if t["datum"] != heute.isoformat()][:12]
-        return {"name": p.nutzer.name, "termine": termine, "woche": woche, "wetter": we, "puls": pu,
+        logbuch = []
+        if p.autopilot:
+            try:
+                logbuch = [{"zeit": e["zeit"], "text": e["text"]} for e in await p.autopilot.logbuch(1)][-8:]
+            except Exception as e:
+                log.info("Heute: Logbuch %s", e)
+        return {"name": p.nutzer.name, "termine": termine, "woche": woche, "wetter": we, "puls": pu, "logbuch": logbuch,
                 "aufgaben": au, "listen": li or {}, "geplant": ge or [], "google": p.google_verbunden}
 
     @app.post("/api/aufgaben")
@@ -1000,6 +1161,13 @@ _ABSCHIEDE = {"danke", "danke dir", "danke schön", "dankeschön", "passt", "pas
 def _ist_abschied(text: str) -> bool:
     t = " ".join(text.lower().replace(",", " ").replace(".", " ").replace("!", " ").split())
     return t in _ABSCHIEDE
+
+
+def _ist_telefon_abschied(text: str) -> bool:
+    t = " " + " ".join(text.lower().replace(",", " ").replace(".", " ").replace("!", " ").split()) + " "
+    return len(t) < 60 and any(f" {w} " in t for w in (
+        "tschüss", "tschüs", "ciao", "bis später", "bis dann", "bis gleich", "auf wiederhören", "leg auf", "das war's",
+        "das wars", "bye", "servus"))
 
 
 def _standort(wert) -> str:

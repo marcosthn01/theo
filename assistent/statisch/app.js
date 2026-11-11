@@ -230,7 +230,7 @@ function vorschlaege() {
   const s = jetzt().getHours();
   const zeit = s < 11 ? ['☀️', 'Was steht heute an?'] : s < 17 ? ['📅', 'Was steht morgen an?'] : ['🌙', 'Wie sieht morgen aus?'];
   return [zeit, ['🛒', 'Tomaten auf die Rewe-Liste'], ['💪', 'Wie ist meine Recovery?'], ['⏰', 'Erinner mich in einer Stunde an die Wäsche'],
-    ['✉️', 'Hab ich wichtige Mails?'], ['🧠', 'Was weißt du über mich?']];
+    ['✉️', 'Hab ich wichtige Mails?'], ['🤝', 'Lern mich kennen']];
 }
 function chatZeichnen(scroll = true) {
   verlaufBox.innerHTML = '';
@@ -386,6 +386,16 @@ function heuteZeichnen(d) {
   if (!d) { box.append(h('div.skelett', { style: 'height:200px;margin-bottom:12px' }), h('div.skelett', { style: 'height:120px;margin-bottom:12px' }), h('div.skelett', { style: 'height:160px' })); return; }
   if (d.wetter) box.append(wetterKarte(d.wetter));
   if (d.puls && d.puls.recovery != null) box.append(recoveryKarte(d.puls));
+
+  // Was Theo heute selbst erledigt hat
+  if (d.logbuch && d.logbuch.length) {
+    box.append(abschnitt(NAME + ' hat erledigt'));
+    const lg = h('div.gruppe');
+    d.logbuch.slice().reverse().forEach(e => lg.append(h('div.zeile', { style: 'align-items:flex-start' },
+      h('div.zeit', { style: 'width:46px;flex:none;color:var(--text2);font-size:15px;font-variant-numeric:tabular-nums' }, e.zeit.slice(11, 16)),
+      h('div.haupt', h('div.titel', { style: 'white-space:pre-line;font-size:16px' }, e.text)))));
+    box.append(lg);
+  }
 
   // Termine heute
   box.append(abschnitt('Termine', h('button', { onclick: () => { zeigen('chat'); feld.value = 'Trag mir '; feldAnpassen(); feld.focus(); } }, 'Neu')));
@@ -624,6 +634,16 @@ function einstellungen() {
   const inhalt = h('div',
     h('div.gruppe.mem', zeile('🔊', 'Antworten vorlesen', schalter(tonAn, v => { audioEntsperren(); tonAn = v; merk('theo-ton', v); tonKnopf(); })),
       zeile('🔔', 'Mitteilungen', h('span.rechts', pushStatus === 'an' ? 'An' : pushStatus === 'aus' ? h('button', { style: 'color:var(--akzent)', onclick: () => { b.zu(); zeigen('heute'); } }, 'Einschalten') : pushStatus))),
+    h('div.gruppe.mem',
+      zeile('🔎', 'Jetzt Mails & Termine prüfen', h('span.rechts', '›'), async () => {
+        b.zu(); toast(NAME + ' schaut nach …', { dauer: 20000 });
+        try { const r = await post('/api/autopilot/jetzt', {}); toast(r.eintrag.split('\n')[0], { dauer: 6000 }); heuteDaten = null; if (aktuell === 'heute') LADER.heute(); }
+        catch (e) { toast('Ging nicht: ' + e.message); }
+      }),
+      zeile('🌙', 'Abendbericht jetzt schicken', h('span.rechts', '›'), async () => {
+        b.zu(); toast(NAME + ' schreibt den Bericht …', { dauer: 20000 });
+        try { await post('/api/abendbericht', {}); toast('Bericht ist unterwegs ✓'); } catch (e) { toast('Ging nicht: ' + e.message); }
+      })),
     h('div.gruppe.mem', zeile('🛠️', 'Einrichtung & Siri', h('span.rechts', '›'), () => { location.href = C.einrichten; }),
       zeile('🩺', 'Selbsttest', h('span.rechts', '›'), () => { location.href = C.basis + '/pruefen?key=' + encodeURIComponent(C.key); })),
     h('div.gruppe.mem', zeile('🗑️', 'Chatverlauf löschen', null, () => {

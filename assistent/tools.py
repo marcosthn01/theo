@@ -86,6 +86,8 @@ class Werkzeuge:
         websuche: bool = True,
         stadt: str = "",
         zeitzone: str = "Europe/Berlin",
+        skills=None,
+        anrufen: Callable[[str], Awaitable[str]] | None = None,
     ):
         self.kalender = kalender
         self.postfaecher = {p.name: p for p in postfaecher or []}
@@ -105,6 +107,8 @@ class Werkzeuge:
         self.stadt = stadt
         self.zeitzone = zeitzone
         self.tz = ZoneInfo(zeitzone)
+        self.skills = skills
+        self.anrufen = anrufen
 
     # ------------------------------------------------------------------ Definitionen
 
@@ -229,6 +233,26 @@ class Werkzeuge:
                       ["artikel", "in_tagen"]))
             tool("geplant_anzeigen", "Zeigt geplante Erinnerungen und Nachkäufe.", _obj({}))
             tool("plan_loeschen", "Löscht eine geplante Erinnerung/einen Nachkauf (id aus geplant_anzeigen).", _obj({"id": S}, ["id"]))
+
+        if self.skills:
+            tool("skill_speichern",
+                 "Hält ein Vorgehen als eigenen Skill fest, damit du es nächstes Mal genauso und schneller machst – z. B. "
+                 "nachdem du eine neue Art Aufgabe gelöst hast oder er dir erklärt hat, wie er etwas will. Gleicher Name "
+                 "überschreibt (verbessern erlaubt).",
+                 _obj({"name": {"type": "string", "description": "kurz, z. B. 'Rechnung vom Vermieter'"},
+                       "wann": {"type": "string", "description": "wann der Skill passt"},
+                       "anleitung": {"type": "string", "description": "konkrete Schritte, Werkzeuge, Vorlieben"}},
+                      ["name", "wann", "anleitung"]))
+            tool("skill_lesen", "Liest einen deiner Skills (Name aus der Skill-Liste), bevor du so eine Aufgabe erledigst.",
+                 _obj({"name": S}, ["name"]))
+            tool("skill_loeschen", "Löscht einen Skill, der nicht mehr stimmt.", _obj({"name": S}, ["name"]))
+
+        if self.anrufen:
+            tool("anrufen",
+                 "Ruft ihn auf dem Handy an – ein echtes Telefonat mit dir. Für Dringendes, oder wenn er sagt „ruf mich an“ "
+                 "(auch zu einer Uhrzeit: wann setzen). grund = dein erster Satz am Telefon, gesprochen formuliert.",
+                 _obj({"grund": S, "wann": {"type": "string", "description": "optional YYYY-MM-DDTHH:MM Ortszeit; leer = sofort"}},
+                      ["grund"]))
 
         if self.websuche:
             neu = model.startswith(_NEUE_WEBTOOLS)
@@ -438,6 +462,29 @@ class Werkzeuge:
             return _json([{"id": p["id"], "wann": p["wann"], "was": p["text"], "art": p["typ"]} for p in plaene] or "Nichts geplant.")
         if name == "plan_loeschen" and self.planer:
             return _json({"status": "gelöscht" if await self.planer.loeschen(g("id")) else "gab es nicht"})
+
+        # --- Skills
+        if name == "skill_speichern" and self.skills:
+            s_ = await self.skills.speichern(g("name"), g("wann"), g("anleitung"))
+            return _json({"gespeichert": s_["name"]})
+        if name == "skill_lesen" and self.skills:
+            s_ = await self.skills.lesen(g("name"))
+            return _json(s_ or "Diesen Skill gibt es nicht.")
+        if name == "skill_loeschen" and self.skills:
+            return _json({"status": "gelöscht" if await self.skills.loeschen(g("name")) else "gab es nicht"})
+
+        # --- Anrufen
+        if name == "anrufen" and self.anrufen:
+            if g("wann"):
+                wann = datetime.fromisoformat(g("wann"))
+                if wann.tzinfo is None:
+                    wann = wann.replace(tzinfo=self.tz)
+                if wann > datetime.now(self.tz) + timedelta(minutes=1):
+                    if not self.planer:
+                        raise ToolFehler("Geplante Anrufe brauchen den Planer.")
+                    await self.planer.neu("anruf", wann, g("grund"), self.person)
+                    return _json({"status": "Anruf geplant", "wann": f"{wann:%d.%m. %H:%M}"})
+            return _json({"status": await self.anrufen(g("grund"))})
 
         raise ToolFehler(f"Werkzeug {name} ist nicht eingerichtet.")
 

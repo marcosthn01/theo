@@ -237,7 +237,7 @@ def test_theo_lernt_mailstil_von_selbst_genau_einmal(tmp_path):
         assert len(claude.lern_anfragen) == 1  # nur einmal
     gesendet = claude.lern_anfragen[0]["messages"][0]["content"]
     assert "Viele Grüße\nMarcos" in gesendet and "> alt" not in gesendet  # Zitat abgeschnitten
-    suche = [a for a in netz.aufrufe if a.url.path.endswith("/messages")][0]
+    suche = [a for a in netz.aufrufe if a.url.path.endswith("/messages") and "in:sent" in a.url.params.get("q", "")][0]
     assert "in:sent" in suche.url.params["q"]
 
 
