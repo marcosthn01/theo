@@ -618,6 +618,9 @@ def create_app(
                 zeilen.append("  ✓ Mitkopierte Leer-/Sonderzeichen wurden automatisch entfernt.")
         zeilen.append(f"• Modell: {s.model}")
         zeilen.append(f"• Google: {'verbunden' if p.google_verbunden else 'nicht verbunden'}")
+        if p.assistent.protokoll:
+            zeilen.append("• Zuletzt bei Theo angekommen (Siri, App, Telefon):")
+            zeilen += [f"    {z.splitlines()[0][:200]}" for z in p.assistent.protokoll[-8:]]
         if d.webpush:
             try:
                 angemeldet = await d.webpush.hat_abo(p.nutzer.id)
