@@ -266,8 +266,14 @@ def test_fertiger_kurzbefehl_zum_herunterladen(tmp_path):
     import plistlib
     app, _ = _app(FakeClaude([]), tmp_path)
     with TestClient(app) as c:
-        r = c.get("/kurzbefehl.shortcut", params={"key": TOKEN})
+        r = c.get("/kurzbefehl.shortcut", params={"key": TOKEN, "version": "1"})
+        neu = plistlib.loads(c.get("/kurzbefehl.shortcut", params={"key": TOKEN}).content)
         seite = c.get("/einrichten", params={"key": TOKEN}).text
+    ids = [a["WFWorkflowActionIdentifier"].split("actions.")[1] for a in neu["WFWorkflowActions"]]
+    assert ids[:3] == ["ask", "setvariable", "repeat.count"] and "sendmessage" in ids and "output" in ids
+    assert ids.count("conditional") == 5 and ids.count("ask") == 2
+    abruf_neu = next(a for a in neu["WFWorkflowActions"] if a["WFWorkflowActionIdentifier"].endswith("downloadurl"))
+    assert "format=json&stimme=geraet" in abruf_neu["WFWorkflowActionParameters"]["WFURL"]
     daten = plistlib.loads(r.content)
     aktionen = [a["WFWorkflowActionIdentifier"].split(".")[-1] for a in daten["WFWorkflowActions"]]
     assert aktionen == ["count", "dictatetext", "downloadurl", "playsound", "count", "nothing"]

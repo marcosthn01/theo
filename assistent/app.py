@@ -914,10 +914,14 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
     @app.get("/kurzbefehl.shortcut")
     async def kurzbefehl_datei(request: Request) -> Response:
         """Fertiger Siri-Kurzbefehl mit eingebauter persönlicher Adresse (muss am Mac noch signiert werden)."""
-        from .kurzbefehl import erzeugen
+        from .kurzbefehl import erzeugen, erzeugen_siri
         p = person(request)
-        url = f"{_basis(s, request)}/frage?format=mp3&key={quote(p.nutzer.token, safe='')}"
-        return Response(erzeugen(url), media_type="application/octet-stream",
+        k = quote(p.nutzer.token, safe="")
+        if request.query_params.get("version") == "1":  # Theos eigene Stimme (Siri spricht aber mit)
+            datei = erzeugen(f"{_basis(s, request)}/frage?format=mp3&key={k}")
+        else:  # Standard: Siri spricht Theos Antworten – eine Stimme, kein Durcheinander
+            datei = erzeugen_siri(f"{_basis(s, request)}/frage?format=json&stimme=geraet&key={k}")
+        return Response(datei, media_type="application/octet-stream",
                         headers={"Content-Disposition": 'attachment; filename="theo-roh.shortcut"'})
 
     @app.get("/einrichten", response_class=HTMLResponse)
