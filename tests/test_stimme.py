@@ -260,3 +260,17 @@ def test_kurzbefehl_bekommt_direkt_eine_sprachdatei(tmp_path):
         falsch = c.post("/frage", params={"key": "falsch", "format": "mp3"}, json={"text": "x"})
         assert falsch.status_code == 200 and b"Schl" in falsch.content  # Fehler wird vorgelesen
         assert c.post("/frage", params={"key": TOKEN, "format": "mp3"}, json={"text": "danke"}).content == b"ID3-mp3:Gerne!"
+
+
+def test_fertiger_kurzbefehl_zum_herunterladen(tmp_path):
+    import plistlib
+    app, _ = _app(FakeClaude([]), tmp_path)
+    with TestClient(app) as c:
+        r = c.get("/kurzbefehl.shortcut", params={"key": TOKEN})
+        seite = c.get("/einrichten", params={"key": TOKEN}).text
+    daten = plistlib.loads(r.content)
+    aktionen = [a["WFWorkflowActionIdentifier"].split(".")[-1] for a in daten["WFWorkflowActions"]]
+    assert aktionen == ["count", "dictatetext", "downloadurl", "playsound", "count", "nothing"]
+    abruf = daten["WFWorkflowActions"][2]["WFWorkflowActionParameters"]
+    assert abruf["WFURL"] == f"https://theo.example/frage?format=mp3&key={TOKEN}" and abruf["WFHTTPMethod"] == "POST"
+    assert "shortcuts sign -m anyone" in seite and "kurzbefehl.shortcut?key=" in seite

@@ -72,6 +72,11 @@ def einrichten(*, assistent: str, person: str, token: str, basis: str, kurzbefeh
 <b>Sonst</b>: Wörterbuchwert <i>antwort</i> → <b>Text sprechen</b> · <b>Ende Wenn</b></li>
 <li><b>Wörterbuchwert abrufen</b> <i>weiter</i> aus <i>Inhalte von URL</i> → <b>Wenn</b> hat beliebigen Wert → <b>Kurzbefehl ausführen</b> „{a}“ · <b>Ende Wenn</b></li></ol>
 <p class="leise">Einfacher: {escape(hauptnutzer or 'der Einrichter')} teilt den fertigen Kurzbefehl per Link – dann steht hier ein Knopf.</p>"""
+    befehl = (f'cd ~/Downloads && curl -fsSL "{basis}/kurzbefehl.shortcut?key={_k(token)}" -o theo-roh.shortcut '
+              f'&& shortcuts sign -m anyone -i theo-roh.shortcut -o {assistent}.shortcut && open {assistent}.shortcut')
+    schritt1 += (f'<p><b>Fertig zum Hinzufügen (am Mac, 1 Minute):</b> Programm <i>Terminal</i> öffnen, diesen Befehl '
+                 f'einfügen, Enter. Dann „Kurzbefehl hinzufügen“ – er erscheint per iCloud auch auf dem iPhone.</p>'
+                 f'{_kopierfeld("befehl_mac", befehl)}')
     schritt1 += (f'<p><b>Am einfachsten – Theo spricht direkt:</b> Kurzbefehl aus 4 Blöcken: <i>Wiederholen</i> → '
                  f'<i>Text diktieren</i> → <i>Inhalte von URL abrufen</i> (POST, JSON: text = Diktierter Text) mit dieser Adresse '
                  f'→ <i>Ton abspielen</i>. Ganz am Ende: <i>Nichts</i>.</p>'
