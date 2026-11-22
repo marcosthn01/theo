@@ -72,6 +72,23 @@ Wie ein persönlicher Assistent, der dir den Rücken freihält – ohne dass du 
 - **Kennenlernen:** „Lern mich kennen“ startet ein kurzes Interview – danach weiß er, wer du bist.
 - **Vorsichtiger:** `ASSISTENT_AUTONOMIE=melden` (nur beobachten und melden) oder `aus`.
 
+### Aufträge und Wächter
+
+Theo erledigt Dinge später oder regelmäßig von selbst und schickt dir das Ergebnis als Mitteilung:
+- „Schau jeden Freitag um 17 Uhr, was am Wochenende ansteht.“
+- „Sag mir Bescheid, wenn es morgen regnet.“ (meldet sich nur, wenn es etwas zu melden gibt)
+- „Recherchier in Ruhe die besten Laufschuhe für mich und meld dich.“ (läuft sofort im Hintergrund)
+
+Wiederholen geht stündlich, täglich, werktags, wöchentlich oder monatlich. Alles steht in der App unter
+*Geplant* und lässt sich dort löschen. Beim nächsten Mal kennt Theo sein letztes Ergebnis und meldet nur
+Neues.
+
+### Was kostet Theo?
+
+Theo zählt bei jeder Claude-Antwort mit, was sie gekostet hat (geschätzt nach Listenpreis). Zu sehen in
+der App unter *Einstellungen → Claude-Kosten diesen Monat* und im Selbsttest. Maßgeblich bleibt die
+Abrechnung in der Claude Console.
+
 ### Theo am Telefon
 
 Mit Twilio (siehe Einrichtung, Schritt 9) ruft Theo dich an, wenn es dringend ist, oder wenn du

@@ -110,7 +110,8 @@ def test_klopapier_leer_landet_auf_liste_und_nachkauf_wird_geplant(tmp_path):
 
 
 def test_bekannter_rhythmus_plant_automatisch(tmp_path):
-    vor_20_tagen = date.today() - timedelta(days=20)
+    heute = datetime.now(TZ).date()  # Theo rechnet in deutscher Zeit
+    vor_20_tagen = heute - timedelta(days=20)
     (tmp_path / "verbrauch.json").write_text(json.dumps(
         {"artikel": {artikel_schluessel("Spülmittel"): {"name": "Spülmittel", "leer": [
             (vor_20_tagen - timedelta(days=20)).isoformat(), vor_20_tagen.isoformat()]}}}))
@@ -122,7 +123,7 @@ def test_bekannter_rhythmus_plant_automatisch(tmp_path):
         plaene = c.get("/api/geplant", params={"key": TOKEN}).json()
     ergebnis = json.loads(claude.anfragen[1]["messages"][-1]["content"][0]["content"])
     assert ergebnis["verbrauch"]["Spülmittel"]["haelt_etwa_tage"] == 20
-    assert plaene[0]["wann"][:10] == (date.today() + timedelta(days=18)).isoformat()
+    assert plaene[0]["wann"][:10] == (heute + timedelta(days=18)).isoformat()
 
 
 def test_ping_fuehrt_faellige_plaene_aus(tmp_path):

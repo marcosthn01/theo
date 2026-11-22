@@ -36,7 +36,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 
 from . import seiten
 from .ablage import DateiAblage, DriveAblage, Speicherstand
-from .agent import TELEFON, Assistent, Gespraech
+from .agent import AUFTRAG, TELEFON, Assistent, Gespraech
 from .autonom import Autopilot
 from .config import Nutzer, Settings, nur_ziffern
 from .einkauf import DateiListen, Einkauf, GoogleListen
@@ -44,11 +44,12 @@ from .gedaechtnis import DateiGedaechtnis, GoogleGedaechtnis
 from .google import Aufgaben, GmailPostfach, GoogleClient, Kalender, Kontakte
 from .imap import ImapPostfach
 from .lernen import Lerner, art_von, mailstil_lernen, mit_art
-from .planer import Planer, Verbrauch
+from .planer import Planer, Verbrauch, naechster_termin
 from .kanaele import Ntfy, WhatsApp, nachrichten_aus_webhook, signatur_ok
 from .puls import Puls
 from .stil import stil_lernen
 from .stimme import AUSWAHL, Stimme
+from .kosten import Kosten, ZaehlenderClient
 from .skills import SkillSpeicher
 from .telefon import Telefon
 from .telefon import signatur_ok as twilio_echt
@@ -102,6 +103,7 @@ class Dienste:
     lern_client: anthropic.AsyncAnthropic | None = None
     kennenlernen: Speicherstand | None = None
     telefon: Telefon | None = None
+    kosten: Kosten | None = None
     _plan_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hintergrund: set = field(default_factory=set)
     gesehen: deque = field(default_factory=lambda: deque(maxlen=500))
@@ -132,7 +134,9 @@ class Dienste:
             for p in faellig:
                 person = self.personen.get(p.get("person", "")) or self.haupt
                 try:
-                    if p["typ"] == "anruf":
+                    if p["typ"] == "auftrag":
+                        self.im_hintergrund(self.auftrag_ausfuehren(person, p))
+                    elif p["typ"] == "anruf":
                         await self.anrufen(person.nutzer.id, p["text"])
                     elif p["typ"] == "nachkauf":
                         r = await self.einkauf.hinzufuegen(p.get("liste", ""), [p.get("artikel", p["text"])])
@@ -161,6 +165,34 @@ class Dienste:
         if not ergebnis.startswith("Ich rufe"):
             await self.nachschicken(person, f"📞 {grund}")
         return ergebnis
+
+    async def auftrag_ausfuehren(self, person: Person, plan: dict) -> str:
+        """Geplanter Auftrag: Theo erledigt ihn selbstständig, meldet das Ergebnis und plant das nächste Mal."""
+        wiederholen = plan.get("wiederholen", "einmalig")
+        nur_neues = bool(plan.get("nur_bei_neuigkeiten"))
+        auftrag = f"Geplanter Auftrag ({wiederholen}): {plan['text']}"
+        if plan.get("letztes"):
+            auftrag += f"\n\nDein Ergebnis beim letzten Mal: {plan['letztes']}"
+        if nur_neues:
+            auftrag += "\n\nMelde dich nur, wenn es etwas Neues oder Relevantes gibt – sonst antworte nur NICHTS."
+        text = ""
+        try:
+            text, benutzt = await person.assistent.selbststaendig(auftrag, kanal="Geplanter Auftrag", zusatz=AUFTRAG)
+            text = text.strip()
+            if text and not text.upper().startswith("NICHTS"):
+                await self.nachschicken(person, f"🤖 {text}")
+                if person.autopilot:
+                    await person.autopilot.logbuch_schreiben(f"✓ Auftrag „{plan['text'][:80]}“: {text[:300]}", benutzt)
+        except Exception:
+            log.exception("Geplanter Auftrag fehlgeschlagen")
+        finally:
+            tz = ZoneInfo(self.s.zeitzone)
+            naechstes = naechster_termin(datetime.fromisoformat(plan["wann"]), wiederholen, datetime.now(tz))
+            if naechstes and self.planer:
+                await self.planer.neu("auftrag", naechstes, plan["text"], plan.get("person", person.nutzer.id),
+                                      wiederholen=wiederholen, nur_bei_neuigkeiten=nur_neues,
+                                      letztes=(text or plan.get("letztes", ""))[:500])
+        return text
 
     async def autopilot_takt(self, sofort: bool = False) -> None:
         for p in self.personen.values():
@@ -237,6 +269,8 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
     planer = Planer(Speicherstand(ablage, "planer"), s.zeitzone)
     verbrauch = Verbrauch(Speicherstand(ablage, "verbrauch"))
     webpush = WebPush(Speicherstand(ablage, "push"), http, s.adresse)
+    kosten = Kosten(Speicherstand(ablage, "kosten"))
+    client = ZaehlenderClient(client, kosten)  # zählt bei jeder Claude-Antwort mit, was sie gekostet hat
 
     personen: dict[str, Person] = {}
     dienste: list[Dienste] = []  # wird unten gefüllt – für Rückrufe aus den Werkzeugen
@@ -311,7 +345,8 @@ def baue_dienste(s: Settings, http: httpx.AsyncClient, client: anthropic.AsyncAn
 
         telefon = Telefon(http, s.twilio_sid, s.twilio_token, s.twilio_nummer, s.adresse, sprechen=stimme_url)
     d = Dienste(s=s, personen=personen, whatsapp=whatsapp, einkauf=einkauf, planer=planer, stimme=stimme,
-                webpush=webpush, lern_client=client, kennenlernen=Speicherstand(ablage, "kennenlernen"), telefon=telefon)
+                webpush=webpush, lern_client=client, kennenlernen=Speicherstand(ablage, "kennenlernen"), telefon=telefon,
+                kosten=kosten)
     dienste.append(d)
     return d
 
@@ -618,6 +653,9 @@ def create_app(
                 zeilen.append("  ✓ Mitkopierte Leer-/Sonderzeichen wurden automatisch entfernt.")
         zeilen.append(f"• Modell: {s.model}")
         zeilen.append(f"• Google: {'verbunden' if p.google_verbunden else 'nicht verbunden'}")
+        if d.kosten:
+            k = await d.kosten.monat()
+            zeilen.append(f"• Claude-Kosten {k['monat']}: ca. {k['usd']:.2f} $ ({k['anfragen']} Anfragen, geschätzt)")
         if p.assistent.protokoll:
             zeilen.append("• Zuletzt bei Theo angekommen (Siri, App, Telefon):")
             zeilen += [f"    {z.splitlines()[0][:200]}" for z in p.assistent.protokoll[-8:]]
@@ -728,6 +766,12 @@ myaccount.google.com/permissions widerrufen.</p></div>""")
             raise HTTPException(400, "Der Autopilot braucht ein verbundenes Postfach (Google).")
         eintrag = await p.autopilot.takt(sofort=True)
         return {"eintrag": eintrag or "Nichts Neues – alles im Griff."}
+
+    @app.get("/api/kosten")
+    async def api_kosten(request: Request) -> dict:
+        person(request)
+        d: Dienste = request.app.state.d
+        return await d.kosten.monat(request.query_params.get("monat", "")) if d.kosten else {}
 
     @app.get("/api/logbuch")
     async def api_logbuch(request: Request) -> list:

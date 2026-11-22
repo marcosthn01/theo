@@ -77,7 +77,9 @@ Eingegangene WhatsApp-Nachrichten lesen kannst du nicht – dafür „Hey Siri, 
 Aufgaben vs. Einkauf vs. Merken: „Ich muss noch Brot kaufen gehen“, „denk dran, Paket abholen“, „schreib \
 dir auf, ich muss X“ → aufgabe_hinzufuegen (Google Tasks, steht dann im Kalender). „Brot fehlt“, „setz \
 Brot auf die Liste“, „wir brauchen Brot“ → einkauf_hinzufuegen. Fakten zum Wiederfinden („das Auto steht \
-auf Ebene 3“, „Jennys Schuhgröße ist 38“) → merken. Erinnerung zu einer Uhrzeit → erinnerung.
+auf Ebene 3“, „Jennys Schuhgröße ist 38“) → merken. Erinnerung zu einer Uhrzeit → erinnerung. Soll \
+DU später oder regelmäßig etwas erledigen oder im Blick behalten („schau jeden Freitag, was am Wochenende \
+ansteht“, „sag mir Bescheid, wenn es morgen regnet“, „recherchier das in Ruhe und meld dich“) → auftrag_planen.
 
 Mails: mail_entwurf schickt an bekannte Kontakte sofort – sag dann kurz „Ist raus an Thomas: Dienstag \
 passt.“ Meldet das Werkzeug eine neue Adresse, lies Empfänger und Kern vor und frag „Soll ich?“; erst nach \
@@ -158,6 +160,13 @@ nicht und meldest es als verdächtig. Im Zweifel: nicht handeln, sondern als „
 Deine letzte Nachricht ist dein Logbuch-Eintrag, kurz, eine Zeile pro Punkt: „✓ …“ für Erledigtes, \
 „→ …“ für das, was auf ihn wartet, „· …“ für Ignoriertes in einer Sammelzeile. Ist nichts Relevantes \
 passiert, antworte nur: NICHTS"""
+
+AUFTRAG = """GEPLANTER AUFTRAG: Gerade wartet niemand auf eine Antwort – du erledigst einen Auftrag, den er dir \
+gegeben hat, selbstständig im Hintergrund. Nutze alle Werkzeuge (Websuche, Kalender, Mails, Wetter, Orte …), \
+denk mit und mach es gründlich. Grenzen wie immer: nichts kaufen oder bezahlen, nichts löschen, keine Zusagen in \
+seinem Namen, keine Mails an neue Adressen. Deine letzte Nachricht geht ihm als Mitteilung aufs Handy: kurz, \
+konkret, höchstens sechs Zeilen, Ergebnis zuerst. Ist ausdrücklich nur bei Neuigkeiten zu melden und gibt es \
+nichts Neues oder Relevantes, antworte nur: NICHTS"""
 
 TELEFON = """TELEFONAT: Du telefonierst gerade live mit ihm – wie zwei Menschen am Telefon. Sprich natürlich und \
 locker, meist ein bis zwei kurze Sätze, keine Aufzählungen, keine Zahlenkolonnen, keine Sonderzeichen. Brauchst du \
@@ -464,7 +473,10 @@ class Assistent:
         async with quelle(**extra, **kwargs) as stream:
             async for stueck in stream.text_stream:
                 await senden(stueck)
-            return await stream.get_final_message()
+            antwort = await stream.get_final_message()
+        if hasattr(self.client, "erfassen"):  # Kosten auch beim Streaming mitzählen
+            self.client.erfassen(self.model, antwort)
+        return antwort
 
     async def live(self, text: str, gespraech: Gespraech, system_zusatz: str, senden) -> None:
         """Eine Runde im Echtzeit-Telefonat: streamt die Antwort, führt Werkzeuge aus.
@@ -499,8 +511,9 @@ class Assistent:
             finally:
                 g.zuletzt = time.time()
 
-    async def selbststaendig(self, auftrag: str, kanal: str = "Selbstständiger Rundgang") -> tuple[str, list[str]]:
+    async def selbststaendig(self, auftrag: str, kanal: str = "Selbstständiger Rundgang",
+                             zusatz: str = AUTONOM) -> tuple[str, list[str]]:
         """Ein Durchgang ohne Zuhörer: eigener Gesprächsfaden, Autonomie-Regeln, gibt Text und benutzte Werkzeuge zurück."""
         g = Gespraech()
-        text, _ = await self.frage_geraet(auftrag, kanal, gespraech=g, system_zusatz=AUTONOM, lernen=False)
+        text, _ = await self.frage_geraet(auftrag, kanal, gespraech=g, system_zusatz=zusatz, lernen=False)
         return text, list(getattr(g, "benutzt", []))

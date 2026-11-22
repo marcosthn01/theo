@@ -565,7 +565,7 @@ function heuteZeichnen(d) {
     box.append(abschnitt('Als Nächstes', h('button', { onclick: () => zeigen('geplant') }, 'Alle')));
     const pg = h('div.gruppe.plan');
     d.geplant.forEach(p => { const w = new Date(p.wann);
-      pg.append(h('div.zeile', h('div.zeit', uhrzeit(w)), h('div.haupt', h('div.titel', p.text), h('div.sub', tagName(isoTag(w)) + ' · ' + (p.typ === 'nachkauf' ? 'Nachkauf' : 'Erinnerung'))))); });
+      pg.append(h('div.zeile', h('div.zeit', uhrzeit(w)), h('div.haupt', h('div.titel', p.text), h('div.sub', tagName(isoTag(w)) + ' · ' + ({ nachkauf: 'Nachkauf', auftrag: 'Auftrag', anruf: 'Anruf' }[p.typ] || 'Erinnerung'))))); });
     box.append(pg);
   }
   if (!d.google) box.append(h('div.karte', { style: 'margin-top:20px' }, h('b', 'Google verbinden'), h('p', { style: 'color:var(--text2);font-size:15px;margin:4px 0 12px' }, 'Für Kalender, Mails und Aufgaben.'),
@@ -710,7 +710,8 @@ LADER.geplant = async () => {
   for (const p of d) {
     const w = new Date(p.wann), t = isoTag(w);
     if (t !== tag) { tag = t; box.append(abschnitt(tagName(t))); g = h('div.gruppe.plan'); box.append(g); }
-    const typ = p.typ === 'nachkauf' ? ['🛒', 'Nachkauf'] : ['🔔', 'Erinnerung'];
+    const typ = p.typ === 'nachkauf' ? ['🛒', 'Nachkauf'] : p.typ === 'auftrag' ? ['🤖', 'Auftrag' + (p.wiederholen && p.wiederholen !== 'einmalig' ? ' · ' + p.wiederholen : '')]
+      : p.typ === 'anruf' ? ['📞', 'Anruf'] : ['🔔', 'Erinnerung'];
     const x = h('button.loeschen', { 'aria-label': 'Löschen' }, ico('x'));
     const z = h('div.zeile', h('div.zeit', uhrzeit(w)), h('div.haupt', h('div.titel', p.text), h('div.sub', typ[0] + ' ' + typ[1])), x);
     x.onclick = async () => {
@@ -766,11 +767,15 @@ function schalter(an, beiAenderung) {
   return h('label.schalter', i, h('span'));
 }
 function einstellungen() {
+  const kostenFeld = h('span.rechts', '…');
+  api('/api/kosten').then(k => { kostenFeld.textContent = 'ca. ' + (k.usd || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $'; })
+    .catch(() => { kostenFeld.textContent = '–'; });
   const zeile = (em, titel, rechts, onclick) => h('div.zeile' + (onclick ? '.klickbar' : ''), { onclick, style: '--einzug:58px' },
     h('span.art-ico', { style: 'background:var(--fuell);color:var(--text)' }, em), h('div.haupt', h('div.titel', titel)), rechts);
   const inhalt = h('div',
     h('div.gruppe.mem', zeile('🔊', 'Antworten vorlesen', schalter(tonAn, v => { audioEntsperren(); tonAn = v; merk('theo-ton', v); tonKnopf(); })),
-      zeile('🔔', 'Mitteilungen', h('span.rechts', pushStatus === 'an' ? 'An' : pushStatus === 'aus' ? h('button', { style: 'color:var(--akzent)', onclick: () => { b.zu(); zeigen('heute'); } }, 'Einschalten') : pushStatus))),
+      zeile('🔔', 'Mitteilungen', h('span.rechts', pushStatus === 'an' ? 'An' : pushStatus === 'aus' ? h('button', { style: 'color:var(--akzent)', onclick: () => { b.zu(); zeigen('heute'); } }, 'Einschalten') : pushStatus)),
+      zeile('💶', 'Claude-Kosten diesen Monat', kostenFeld)),
     h('div.gruppe.mem',
       zeile('🔎', 'Jetzt Mails & Termine prüfen', h('span.rechts', '›'), async () => {
         b.zu(); toast(NAME + ' schaut nach …', { dauer: 20000 });

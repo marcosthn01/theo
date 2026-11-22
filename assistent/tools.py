@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from .einkauf import Einkauf, listenname
 from .lernen import ARTEN, mit_art
-from .planer import Planer, Verbrauch, artikel_schluessel
+from .planer import WIEDERHOLUNGEN, Planer, Verbrauch, artikel_schluessel
 from .google import Aufgaben, Kalender, Kontakte
 from .puls import Puls
 from .unterwegs import Unterwegs
@@ -231,7 +231,16 @@ class Werkzeuge:
                  "nicht nochmal aufrufen.",
                  _obj({"artikel": S, "laden": S, "in_tagen": {"type": "integer", "description": "in wie vielen Tagen er wieder fehlt"}},
                       ["artikel", "in_tagen"]))
-            tool("geplant_anzeigen", "Zeigt geplante Erinnerungen und Nachkäufe.", _obj({}))
+            tool("auftrag_planen",
+                 "Gibt DIR einen Auftrag für später oder regelmäßig: du erledigst ihn dann selbstständig im Hintergrund "
+                 "(mit allen Werkzeugen) und schickst ihm das Ergebnis als Mitteilung. Für wiederkehrende Checks, Wächter "
+                 "(„sag mir Bescheid, wenn …“ → nur_bei_neuigkeiten=true) und längere Recherchen (wann='jetzt').",
+                 _obj({"auftrag": {"type": "string", "description": "was genau zu tun ist, vollständig formuliert"},
+                       "wann": {"type": "string", "description": "YYYY-MM-DDTHH:MM Ortszeit des ersten Mals, oder 'jetzt'"},
+                       "wiederholen": {"type": "string", "enum": WIEDERHOLUNGEN},
+                       "nur_bei_neuigkeiten": {"type": "boolean", "description": "nur melden, wenn es etwas Neues/Relevantes gibt"}},
+                      ["auftrag", "wann"]))
+            tool("geplant_anzeigen", "Zeigt geplante Erinnerungen, Nachkäufe und Aufträge.", _obj({}))
             tool("plan_loeschen", "Löscht eine geplante Erinnerung/einen Nachkauf (id aus geplant_anzeigen).", _obj({"id": S}, ["id"]))
 
         if self.skills:
@@ -457,9 +466,21 @@ class Werkzeuge:
             tage = max(1, min(int(e.get("in_tagen") or 14), 365))
             plan = await self._nachkauf(g("artikel"), listenname(g("laden")), tage)
             return _json({"status": "Nachkauf geplant", "artikel": g("artikel"), "am": plan["wann"][:10]})
+        if name == "auftrag_planen" and self.planer:
+            jetzt = datetime.now(self.tz)
+            wann = jetzt if g("wann", "jetzt").strip().lower() in {"jetzt", "sofort", ""} else datetime.fromisoformat(g("wann"))
+            if wann.tzinfo is None:
+                wann = wann.replace(tzinfo=self.tz)
+            wiederholen = g("wiederholen", "einmalig")
+            if wiederholen not in WIEDERHOLUNGEN:
+                raise ToolFehler(f"wiederholen muss eins von {', '.join(WIEDERHOLUNGEN)} sein.")
+            plan = await self.planer.neu("auftrag", max(wann, jetzt), g("auftrag"), self.person, wiederholen=wiederholen,
+                                         nur_bei_neuigkeiten=bool(e.get("nur_bei_neuigkeiten")))
+            return _json({"status": "Auftrag geplant", "erstes_mal": plan["wann"][:16].replace("T", " "), "wiederholen": wiederholen})
         if name == "geplant_anzeigen" and self.planer:
             plaene = await self.planer.offene(self.person)
-            return _json([{"id": p["id"], "wann": p["wann"], "was": p["text"], "art": p["typ"]} for p in plaene] or "Nichts geplant.")
+            return _json([{"id": p["id"], "wann": p["wann"], "was": p["text"], "art": p["typ"],
+                           **({"wiederholen": p["wiederholen"]} if p.get("wiederholen") else {})} for p in plaene] or "Nichts geplant.")
         if name == "plan_loeschen" and self.planer:
             return _json({"status": "gelöscht" if await self.planer.loeschen(g("id")) else "gab es nicht"})
 

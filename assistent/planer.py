@@ -28,6 +28,37 @@ def artikel_schluessel(artikel: str) -> str:
     return " ".join(stamm) or artikel.casefold().strip()
 
 
+WIEDERHOLUNGEN = ["einmalig", "stündlich", "täglich", "werktags", "wöchentlich", "monatlich"]
+
+
+def naechster_termin(wann: datetime, wiederholen: str, jetzt: datetime) -> datetime | None:
+    """Nächster Zeitpunkt eines wiederkehrenden Auftrags – immer in der Zukunft (schlief der Server, wird übersprungen)."""
+    if wiederholen not in WIEDERHOLUNGEN[1:]:
+        return None
+    for _ in range(400):
+        if wiederholen == "stündlich":
+            wann += timedelta(hours=1)
+        elif wiederholen == "täglich":
+            wann += timedelta(days=1)
+        elif wiederholen == "werktags":
+            wann += timedelta(days=1)
+            while wann.weekday() >= 5:
+                wann += timedelta(days=1)
+        elif wiederholen == "wöchentlich":
+            wann += timedelta(days=7)
+        else:  # monatlich, gleicher Tag (am Monatsende gekürzt)
+            jahr, monat = (wann.year + 1, 1) if wann.month == 12 else (wann.year, wann.month + 1)
+            for tag in (wann.day, 30, 29, 28):
+                try:
+                    wann = wann.replace(year=jahr, month=monat, day=tag)
+                    break
+                except ValueError:
+                    continue
+        if wann > jetzt:
+            return wann
+    return None
+
+
 class Planer:
     def __init__(self, stand: Speicherstand, zeitzone: str = "Europe/Berlin"):
         self.stand = stand

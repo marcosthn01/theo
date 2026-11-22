@@ -167,3 +167,68 @@ def test_echtzeit_gespraech_mit_unterbrechen(tmp_path):
             assert ws.receive_json() == {"type": "end"}
         assert anruf.gespraech.messages[-1]["content"] == "Steht – (unterbrochen)"
         assert aid not in app.state.d.telefon.anrufe
+
+
+def test_wiederholungen():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from assistent.planer import naechster_termin
+    tz = ZoneInfo("Europe/Berlin")
+    freitag = datetime(2026, 11, 20, 8, 0, tzinfo=tz)
+    assert naechster_termin(freitag, "werktags", freitag).weekday() == 0  # Montag
+    assert naechster_termin(datetime(2026, 1, 31, 9, 0, tzinfo=tz), "monatlich", datetime(2026, 1, 31, 9, 0, tzinfo=tz)).day == 28
+    # Server schlief drei Tage: nächster Termin liegt trotzdem in der Zukunft
+    jetzt = datetime(2026, 11, 23, 12, 0, tzinfo=tz)
+    assert naechster_termin(freitag, "täglich", jetzt) == datetime(2026, 11, 24, 8, 0, tzinfo=tz)
+    assert naechster_termin(freitag, "einmalig", jetzt) is None
+
+
+def test_geplanter_auftrag_meldet_und_plant_weiter(tmp_path):
+    import asyncio
+    netz = FakeNetz()
+    claude = FakeClaude([
+        antwort(text("Mach ich, jeden Freitag."), tool("auftrag_planen", {"auftrag": "Schau, was am Wochenende ansteht",
+                                                                           "wann": "2099-01-02T17:00", "wiederholen": "wöchentlich"})),
+        antwort(text("Mach ich, jeden Freitag.")),
+        antwort(text("Samstag 11 Uhr Brunch mit Jenny, Sonntag frei.")),
+        antwort(text("NICHTS")),
+    ])
+    app = create_app(_settings(tmp_path, google_refresh_token=""), client=claude, http_transport=httpx.MockTransport(netz))
+    with TestClient(app) as c:
+        c.post("/frage", params={"key": TOKEN}, json={"text": "Schau jeden Freitag um 17 Uhr, was am Wochenende ansteht"})
+        d = app.state.d
+        plan = c.get("/api/geplant", params={"key": TOKEN}).json()[0]
+        assert plan["typ"] == "auftrag" and plan["wiederholen"] == "wöchentlich"
+        person = d.haupt
+        ergebnis = asyncio.run(d.auftrag_ausfuehren(person, plan))
+        assert ergebnis.startswith("Samstag 11 Uhr")
+        assert "GEPLANTER AUFTRAG" in claude.anfragen[2]["system"]
+        neu = [p for p in c.get("/api/geplant", params={"key": TOKEN}).json() if p["typ"] == "auftrag"]
+        assert any(p["wann"].startswith("2099-01-09T17:00") and p["letztes"].startswith("Samstag") for p in neu)
+        assert netz.an("ntfy.sh")
+        anzahl = len(netz.an("ntfy.sh"))
+        asyncio.run(d.auftrag_ausfuehren(person, {**plan, "nur_bei_neuigkeiten": True, "wiederholen": "einmalig"}))
+        assert len(netz.an("ntfy.sh")) == anzahl  # nichts Neues → keine Mitteilung
+
+
+def test_kosten_werden_mitgezaehlt(tmp_path):
+    from types import SimpleNamespace
+    from assistent.kosten import betrag
+    usage = SimpleNamespace(input_tokens=1000, output_tokens=200, cache_read_input_tokens=10000, cache_creation_input_tokens=0,
+                            server_tool_use=SimpleNamespace(web_search_requests=1))
+    assert round(betrag("claude-sonnet-5-5", usage), 4) == round((1000 * 2 + 10000 * 0.2 + 200 * 10) / 1e6 + 0.01, 4)
+
+    claude = FakeClaude([antwort(text("Hallo!"))])
+    original = claude._create
+
+    async def mit_usage(**kw):
+        r = await original(**kw)
+        r.usage, r.model = usage, kw.get("model")
+        return r
+    claude.messages.create = mit_usage
+    app = create_app(_settings(tmp_path, google_refresh_token="", model="claude-haiku-5-5"), client=claude,
+                     http_transport=httpx.MockTransport(FakeNetz()))
+    with TestClient(app) as c:
+        c.post("/frage", params={"key": TOKEN}, json={"text": "Hallo"})
+        k = c.get("/api/kosten", params={"key": TOKEN}).json()
+    assert k["anfragen"] == 1 and 0.01 < k["usd"] < 0.02 and "claude-haiku-5-5" in k["modelle"]
