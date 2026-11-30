@@ -275,7 +275,12 @@ Die Schritte im Überblick, ✱ = Pflicht:
 
 ### 2. Server bei Render (kostenlos)
 
-1. Auf **render.com** mit GitHub anmelden → *New* → *Blueprint* → das Repo `Wohnungssuche`
+> **Theo läuft schon?** Früher lag Theo im Repo `Wohnungssuche`. Stell den bestehenden Dienst einmal um:
+> Render → Dienst *theo* → *Settings* → *Build & Deploy* → *Repository* auf `marcosthn01/theo`, Branch `main`.
+> Falls Render das Repo nicht anbietet: unter *Account Settings* → *GitHub* den Zugriff auf `theo` erlauben.
+> Dockerfile und Kontext liegen jetzt im Hauptordner (`render.yaml` ist schon angepasst).
+
+1. Auf **render.com** mit GitHub anmelden → *New* → *Blueprint* → das Repo `theo`
    auswählen. Render liest `render.yaml` und legt Theo an: Server in Frankfurt, kostenloser Tarif,
    automatisch erzeugter Hauptschlüssel `ASSISTENT_TOKEN`.
 2. Render fragt nach diesen Werten:
@@ -486,7 +491,6 @@ genau das als Nächstes ein. Ideen für die nächsten Schritte:
 ## Für Entwickler
 
 ```bash
-cd assistent
 pip install -r requirements.txt pytest anyio
 python -m pytest tests
 ANTHROPIC_API_KEY=... ASSISTENT_TOKEN=test python -m assistent   # lokal auf Port 8000

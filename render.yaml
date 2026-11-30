@@ -1,0 +1,28 @@
+# Render-Blueprint: render.com → New → Blueprint → dieses Repo auswählen.
+# Abgefragt werden nur der Claude-Schlüssel und der Stimmen-Schlüssel, alles andere ist schon eingetragen.
+services:
+  - type: web
+    name: theo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /
+    envVars:
+      - key: ASSISTENT_TOKEN
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_TTS_KEY
+        sync: false
+      - key: ASSISTENT_NAME
+        value: Theo
+      - key: ASSISTENT_NUTZERNAME
+        value: Marcos
+      - key: ASSISTENT_STADT
+        value: München
+      - key: ASSISTENT_WEITERE_NUTZER
+        value: Jenny
+      - key: PULS_URL
+        value: https://marcosthn01.github.io/puls
